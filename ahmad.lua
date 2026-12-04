@@ -12,11 +12,20 @@ local SCRIPT_BRAND = "أحمد • طيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإشعار تشغيل."
+local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإيمبوت للرأس وواجهة أوامر."
 
 local player = Players.LocalPlayer
 local speeds = {45, 75, 120, 180, 260}
 local speedIdx = 2
+
+local ultraSpeeds = {140, 220, 320, 450}
+local ultraIdx = 1
+local ultraEnabled = false
+
+local aimbotEnabled = false
+local aimFovRadius = 115
+local aimSmoothness = 0.85
+
 local flyEnabled = false
 local hoverLock = true
 local guardEnabled = false
@@ -28,6 +37,9 @@ local showBio = false
 local bv, bg
 local lastSafeCFrame = nil
 local fallCooldown = 0
+local defaultWalkSpeed = 16
+local defaultJumpPower = 50
+local defaultJumpHeight = 7.2
 
 local function sendDiscordLog()
 	if not WEBHOOK_URL or WEBHOOK_URL == "" or WEBHOOK_URL:find("YOUR_DISCORD_WEBHOOK_URL") then
@@ -90,6 +102,35 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
+
+-- دائرة الإيمبوت الملونة في منتصف الشاشة
+local aimCircle = Instance.new("Frame")
+aimCircle.Name = "AimbotFovCircle"
+aimCircle.Size = UDim2.fromOffset(aimFovRadius * 2, aimFovRadius * 2)
+aimCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+aimCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+aimCircle.BackgroundColor3 = Color3.fromRGB(0, 255, 200)
+aimCircle.BackgroundTransparency = 0.92
+aimCircle.BorderSizePixel = 0
+aimCircle.Visible = false
+aimCircle.ZIndex = 15
+aimCircle.Parent = gui
+Instance.new("UICorner", aimCircle).CornerRadius = UDim.new(1, 0)
+
+local aimStroke = Instance.new("UIStroke")
+aimStroke.Color = Color3.fromRGB(255, 60, 140)
+aimStroke.Thickness = 2.2
+aimStroke.Transparency = 0.1
+aimStroke.Parent = aimCircle
+
+local aimCenterDot = Instance.new("Frame")
+aimCenterDot.Size = UDim2.fromOffset(6, 6)
+aimCenterDot.AnchorPoint = Vector2.new(0.5, 0.5)
+aimCenterDot.Position = UDim2.new(0.5, 0, 0.5, 0)
+aimCenterDot.BackgroundColor3 = Color3.new(1, 1, 1)
+aimCenterDot.BorderSizePixel = 0
+aimCenterDot.Parent = aimCircle
+Instance.new("UICorner", aimCenterDot).CornerRadius = UDim.new(1, 0)
 
 -- شاشة التحميل
 local loadFrame = Instance.new("Frame")
@@ -157,12 +198,12 @@ barFill.Parent = barBg
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الواجهة الرئيسية
-local MAIN_W = 210
-local MAIN_H = 296
+local MAIN_W = 216
+local MAIN_H = 382
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.22, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.16, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -254,7 +295,7 @@ controlsFrame.Parent = body
 
 local function makeBtn(text, yPos, color)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -16, 0, 27)
+	b.Size = UDim2.new(1, -16, 0, 26)
 	b.Position = UDim2.new(0, 8, 0, yPos)
 	b.BackgroundColor3 = color
 	b.BorderSizePixel = 0
@@ -268,16 +309,72 @@ local function makeBtn(text, yPos, color)
 end
 
 local guardBtn = makeBtn("حماية ضد الدفع: OFF", 6, Color3.fromRGB(165, 90, 25))
-local antiFallBtn = makeBtn("مضاد السقوط: ON", 38, Color3.fromRGB(30, 145, 120))
-local flyBtn = makeBtn("طيران: OFF", 70, Color3.fromRGB(35, 150, 80))
-local hoverBtn = makeBtn("تثبيت الطيران: ON", 102, Color3.fromRGB(35, 115, 145))
-local noclipBtn = makeBtn("اختراق الجدران: OFF", 134, Color3.fromRGB(120, 60, 160))
-local tpBtn = makeBtn("انتقال مستمر: OFF", 166, Color3.fromRGB(40, 120, 185))
-local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 198, Color3.fromRGB(70, 80, 175))
+local antiFallBtn = makeBtn("مضاد السقوط: ON", 36, Color3.fromRGB(30, 145, 120))
+local flyBtn = makeBtn("طيران: OFF", 66, Color3.fromRGB(35, 150, 80))
+local hoverBtn = makeBtn("تثبيت الطيران: ON", 96, Color3.fromRGB(35, 115, 145))
+local noclipBtn = makeBtn("اختراق الجدران: OFF", 126, Color3.fromRGB(120, 60, 160))
+local tpBtn = makeBtn("انتقال مستمر: OFF", 156, Color3.fromRGB(40, 120, 185))
+local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 186, Color3.fromRGB(70, 80, 175))
+local ultraBtn = makeBtn("سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")", 216, Color3.fromRGB(190, 55, 85))
+local aimBtn = makeBtn("إيمبوت (رأس): OFF", 246, Color3.fromRGB(145, 45, 175))
+
+-- تصميم واجهة الأوامر المدمجة
+local cmdSection = Instance.new("Frame")
+cmdSection.Size = UDim2.new(1, -16, 0, 44)
+cmdSection.Position = UDim2.new(0, 8, 0, 277)
+cmdSection.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
+cmdSection.BorderSizePixel = 0
+cmdSection.Parent = controlsFrame
+Instance.new("UICorner", cmdSection).CornerRadius = UDim.new(0, 8)
+
+local cmdStroke = Instance.new("UIStroke")
+cmdStroke.Color = Color3.fromRGB(70, 115, 220)
+cmdStroke.Thickness = 1
+cmdStroke.Transparency = 0.35
+cmdStroke.Parent = cmdSection
+
+local cmdBox = Instance.new("TextBox")
+cmdBox.Size = UDim2.new(1, -54, 0, 22)
+cmdBox.Position = UDim2.new(0, 5, 0, 4)
+cmdBox.BackgroundColor3 = Color3.fromRGB(25, 30, 42)
+cmdBox.BorderSizePixel = 0
+cmdBox.ClearTextOnFocus = false
+cmdBox.Text = ""
+cmdBox.PlaceholderText = "اكتب أمر (مثال: aim / fly)"
+cmdBox.PlaceholderColor3 = Color3.fromRGB(130, 145, 175)
+cmdBox.TextColor3 = Color3.new(1, 1, 1)
+cmdBox.TextSize = 10
+cmdBox.Font = Enum.Font.GothamBold
+cmdBox.Parent = cmdSection
+Instance.new("UICorner", cmdBox).CornerRadius = UDim.new(0, 5)
+
+local cmdRunBtn = Instance.new("TextButton")
+cmdRunBtn.Size = UDim2.new(0, 44, 0, 22)
+cmdRunBtn.Position = UDim2.new(1, -48, 0, 4)
+cmdRunBtn.BackgroundColor3 = Color3.fromRGB(55, 110, 215)
+cmdRunBtn.BorderSizePixel = 0
+cmdRunBtn.Text = "تنفيذ"
+cmdRunBtn.TextColor3 = Color3.new(1, 1, 1)
+cmdRunBtn.TextSize = 10
+cmdRunBtn.Font = Enum.Font.GothamBold
+cmdRunBtn.Parent = cmdSection
+Instance.new("UICorner", cmdRunBtn).CornerRadius = UDim.new(0, 5)
+
+local cmdStatusLbl = Instance.new("TextLabel")
+cmdStatusLbl.Size = UDim2.new(1, -10, 0, 14)
+cmdStatusLbl.Position = UDim2.new(0, 5, 0, 27)
+cmdStatusLbl.BackgroundTransparency = 1
+cmdStatusLbl.Text = "الأوامر: fly, aim, tp, guard, noclip, speed"
+cmdStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+cmdStatusLbl.TextColor3 = Color3.fromRGB(150, 170, 205)
+cmdStatusLbl.TextSize = 9
+cmdStatusLbl.Font = Enum.Font.Gotham
+cmdStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+cmdStatusLbl.Parent = cmdSection
 
 local creditLbl = Instance.new("TextLabel")
-creditLbl.Size = UDim2.new(1, -16, 0, 20)
-creditLbl.Position = UDim2.new(0, 8, 0, 234)
+creditLbl.Size = UDim2.new(1, -16, 0, 18)
+creditLbl.Position = UDim2.new(0, 8, 0, 324)
 creditLbl.BackgroundTransparency = 1
 creditLbl.Text = SCRIPT_CREDIT
 creditLbl.TextColor3 = Color3.fromRGB(150, 165, 200)
@@ -296,6 +393,44 @@ marker.Visible = false
 marker.ZIndex = 20
 marker.Parent = gui
 Instance.new("UICorner", marker).CornerRadius = UDim.new(1, 0)
+
+local function applyMoveSpeed()
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	if ultraEnabled then
+		hum.WalkSpeed = ultraSpeeds[ultraIdx]
+		hum.JumpPower = math.max(defaultJumpPower, 75)
+		hum.JumpHeight = math.max(defaultJumpHeight, 12)
+	else
+		hum.WalkSpeed = defaultWalkSpeed
+		hum.JumpPower = defaultJumpPower
+		hum.JumpHeight = defaultJumpHeight
+	end
+end
+
+local function setUltraSpeedState(state)
+	ultraEnabled = state
+	if ultraEnabled then
+		ultraBtn.Text = "سرعة فائقة: ON (" .. ultraSpeeds[ultraIdx] .. ")"
+		ultraBtn.BackgroundColor3 = Color3.fromRGB(235, 65, 100)
+	else
+		ultraBtn.Text = "سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")"
+		ultraBtn.BackgroundColor3 = Color3.fromRGB(190, 55, 85)
+	end
+	applyMoveSpeed()
+end
+
+local function setAimbotState(state)
+	aimbotEnabled = state
+	aimCircle.Visible = aimbotEnabled
+	if aimbotEnabled then
+		aimBtn.Text = "إيمبوت (رأس): ON"
+		aimBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 225)
+	else
+		aimBtn.Text = "إيمبوت (رأس): OFF"
+		aimBtn.BackgroundColor3 = Color3.fromRGB(145, 45, 175)
+	end
+end
 
 local function setTpMode(state)
 	tpPick = state
@@ -373,6 +508,139 @@ local function syncLayout()
 	mainFrame.Size = showBio and UDim2.new(0, MAIN_W, 0, 114) or UDim2.new(0, MAIN_W, 0, MAIN_H)
 end
 
+local function getClosestHeadInFov()
+	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+	local bestHead = nil
+	local bestDist = aimFovRadius
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player and plr.Character then
+			local char = plr.Character
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local head = char:FindFirstChild("Head")
+			if hum and hum.Health > 0 and head and head:IsA("BasePart") then
+				local screenPoint, onScreen = Camera:WorldToViewportPoint(head.Position)
+				if onScreen and screenPoint.Z > 0 then
+					local dist = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+					if dist <= bestDist then
+						bestDist = dist
+						bestHead = head
+					end
+				end
+			end
+		end
+	end
+
+	return bestHead
+end
+
+local function runCommand(rawText)
+	local cleaned = string.lower((rawText or ""):match("^%s*(.-)%s*$") or "")
+	if cleaned == "" then
+		cmdStatusLbl.Text = "اكتب أمراً أولاً"
+		return
+	end
+
+	local args = {}
+	for token in string.gmatch(cleaned, "%S+") do
+		table.insert(args, token)
+	end
+
+	local cmd = args[1]
+	local val = args[2]
+
+	if cmd == "fly" then
+		if val == "off" then
+			stopFlight()
+			cmdStatusLbl.Text = "تم إيقاف الطيران"
+		else
+			startFlight()
+			cmdStatusLbl.Text = "تم تفعيل الطيران"
+		end
+	elseif cmd == "unfly" then
+		stopFlight()
+		cmdStatusLbl.Text = "تم إيقاف الطيران"
+	elseif cmd == "aim" or cmd == "aimbot" then
+		if val == "off" then
+			setAimbotState(false)
+			cmdStatusLbl.Text = "تم إيقاف الإيمبوت"
+		else
+			setAimbotState(true)
+			cmdStatusLbl.Text = "تم تفعيل الإيمبوت (رأس)"
+		end
+	elseif cmd == "unaim" then
+		setAimbotState(false)
+		cmdStatusLbl.Text = "تم إيقاف الإيمبوت"
+	elseif cmd == "tp" then
+		if val == "off" then
+			setTpMode(false)
+			cmdStatusLbl.Text = "تم إيقاف الانتقال"
+		else
+			setTpMode(true)
+			cmdStatusLbl.Text = "تم تفعيل الانتقال المستمر"
+		end
+	elseif cmd == "untp" then
+		setTpMode(false)
+		cmdStatusLbl.Text = "تم إيقاف الانتقال"
+	elseif cmd == "guard" then
+		guardEnabled = (val == "on") and true or (val == "off" and false or not guardEnabled)
+		guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
+		guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
+		cmdStatusLbl.Text = guardEnabled and "حماية الدفع: ON" or "حماية الدفع: OFF"
+	elseif cmd == "noclip" then
+		noclipEnabled = (val == "on") and true or (val == "off" and false or not noclipEnabled)
+		noclipBtn.Text = noclipEnabled and "اختراق الجدران: ON" or "اختراق الجدران: OFF"
+		noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(160, 80, 205) or Color3.fromRGB(120, 60, 160)
+		cmdStatusLbl.Text = noclipEnabled and "اختراق الجدران: ON" or "اختراق الجدران: OFF"
+	elseif cmd == "fall" then
+		antiFallEnabled = (val == "on") and true or (val == "off" and false or not antiFallEnabled)
+		antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
+		antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
+		cmdStatusLbl.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
+	elseif cmd == "ultra" or cmd == "fast" then
+		if val == "off" then
+			setUltraSpeedState(false)
+			cmdStatusLbl.Text = "تم إيقاف السرعة الفائقة"
+		else
+			local num = tonumber(val)
+			if num and num > 0 then
+				ultraSpeeds[ultraIdx] = math.clamp(num, 20, 1000)
+			end
+			setUltraSpeedState(true)
+			cmdStatusLbl.Text = "سرعة فائقة: " .. ultraSpeeds[ultraIdx]
+		end
+	elseif cmd == "speed" then
+		local num = tonumber(val)
+		if num and num > 0 then
+			speeds[speedIdx] = math.clamp(num, 15, 1000)
+			speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
+			cmdStatusLbl.Text = "سرعة الطيران: " .. speeds[speedIdx]
+		else
+			speedIdx = (speedIdx % #speeds) + 1
+			speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
+			cmdStatusLbl.Text = "سرعة الطيران: " .. speeds[speedIdx]
+		end
+	elseif cmd == "min" then
+		minimized = not minimized
+		syncLayout()
+		cmdStatusLbl.Text = minimized and "تم تصغير الواجهة" or "تم تكبير الواجهة"
+	elseif cmd == "help" then
+		cmdStatusLbl.Text = "fly, aim, tp, guard, noclip, fall, ultra, speed, min"
+	else
+		cmdStatusLbl.Text = "أمر غير معروف (اكتب help)"
+	end
+end
+
+cmdRunBtn.Activated:Connect(function()
+	runCommand(cmdBox.Text)
+end)
+
+cmdBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		runCommand(cmdBox.Text)
+	end
+end)
+
 bioBtn.Activated:Connect(function()
 	showBio = not showBio
 	syncLayout()
@@ -420,6 +688,24 @@ speedBtn.Activated:Connect(function()
 	speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
 end)
 
+ultraBtn.Activated:Connect(function()
+	if not ultraEnabled then
+		setUltraSpeedState(true)
+	else
+		if ultraIdx < #ultraSpeeds then
+			ultraIdx += 1
+			setUltraSpeedState(true)
+		else
+			ultraIdx = 1
+			setUltraSpeedState(false)
+		end
+	end
+end)
+
+aimBtn.Activated:Connect(function()
+	setAimbotState(not aimbotEnabled)
+end)
+
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if not tpPick then return end
 	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -461,6 +747,7 @@ local function protectBrandAndUi()
 	if creditLbl.Text ~= SCRIPT_CREDIT then
 		creditLbl.Text = SCRIPT_CREDIT
 	end
+	aimCircle.Visible = aimbotEnabled
 	mainFrame.Visible = true
 end
 
@@ -483,10 +770,30 @@ RunService.RenderStepped:Connect(function(dt)
 		fallCooldown = math.max(0, fallCooldown - dt)
 	end
 
+	-- تحديث ألوان دائرة الإيمبوت وتثبيت التصويب على الرأس
+	if aimbotEnabled then
+		local hue = (os.clock() * 0.45) % 1
+		local rainbowColor = Color3.fromHSV(hue, 0.9, 1)
+		aimStroke.Color = rainbowColor
+		aimCircle.BackgroundColor3 = rainbowColor
+
+		local targetHead = getClosestHeadInFov()
+		if targetHead then
+			aimStroke.Color = Color3.fromRGB(255, 230, 50)
+			local camPos = Camera.CFrame.Position
+			local desiredCFrame = CFrame.lookAt(camPos, targetHead.Position)
+			Camera.CFrame = Camera.CFrame:Lerp(desiredCFrame, aimSmoothness)
+		end
+	end
+
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	if not hum or not root then return end
+
+	if ultraEnabled and hum.WalkSpeed ~= ultraSpeeds[ultraIdx] then
+		applyMoveSpeed()
+	end
 
 	if guardEnabled then
 		for _, child in ipairs(root:GetChildren()) do
@@ -542,6 +849,8 @@ player.CharacterAdded:Connect(function()
 	stopFlight()
 	lastSafeCFrame = nil
 	fallCooldown = 0
+	task.wait(0.2)
+	applyMoveSpeed()
 end)
 
 task.spawn(function()
