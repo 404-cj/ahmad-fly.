@@ -14,7 +14,7 @@ local SCRIPT_BRAND = "أحمد • تايم بومب وطيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب (إيمبوت عدو، إعطاء قنبلة، هروب من قنبلة، هروب مع إعطاء، سرعة لف، وضع AFK، ودخول مع الناس)."
+local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب مع نظام منع تكرار الأخطاء والمحاولات."
 
 local player = Players.LocalPlayer
 
@@ -37,13 +37,14 @@ local defaultWalkSpeed = 16
 local defaultJumpPower = 50
 local defaultJumpHeight = 7.2
 
--- متغيرات تايم بومب والميزات الجديدة
+-- متغيرات تايم بومب ومنع التكرار
 local tbAimbotEnabled = false
 local tbAutoPassEnabled = false
 local tbEscapeEnabled = false
 local tbPassAndRunEnabled = false
 local tbFastSpinEnabled = false
 local tbSafeGuardEnabled = true
+local antiRepeatEnabled = true
 local afkModeEnabled = false
 local autoJoinPeopleEnabled = false
 
@@ -53,7 +54,7 @@ local aimMaxTurnDegPerSec = 430
 local aimMaxDistance = 550
 local aimLastStepClock = os.clock()
 local aimCooldown = 0
-local spinSpeedRadPerSec = 28 -- سرعة لف سريعة ومنضبطة للقنبلة
+local spinSpeedRadPerSec = 28
 local passStepCooldown = 0
 local passReachRange = 120
 local escapeStrafeDir = 1
@@ -61,6 +62,8 @@ local escapeSwitchTimer = 0
 local postPassFleeTimer = 0
 local afkPulseTimer = 0
 local rejoinCooldown = 0
+local isTeleportingMatch = false
+local passedTargetCooldowns = {} -- [UserId] = timestamp
 
 -- حالة القوائم الثلاث
 local minimized = false
@@ -225,11 +228,11 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الإطار الرئيسي للثلاث قوائم
 local MAIN_W = 232
-local MAIN_H = 382
+local MAIN_H = 408
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.12, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.1, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -415,14 +418,15 @@ local tbPassAndRunBtn = makeBtn(bombPage, "هروب مع إعطاء: OFF", 91, C
 local tbSpinBtn = makeBtn(bombPage, "سرعة لف (قنبلة سريعة): OFF", 120, Color3.fromRGB(45, 130, 195))
 local tbAfkBtn = makeBtn(bombPage, "وضع AFK: OFF", 149, Color3.fromRGB(95, 80, 165))
 local tbJoinPeopleBtn = makeBtn(bombPage, "دخول مع الناس: OFF", 178, Color3.fromRGB(30, 135, 125))
-local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 207, Color3.fromRGB(30, 145, 115))
+local tbAntiRepeatBtn = makeBtn(bombPage, "منع تكرار الأخطاء: ON", 207, Color3.fromRGB(45, 135, 215))
+local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 236, Color3.fromRGB(30, 145, 115))
 
 local tbStatusBox = Instance.new("TextLabel")
-tbStatusBox.Size = UDim2.new(1, -16, 0, 46)
-tbStatusBox.Position = UDim2.new(0, 8, 0, 238)
+tbStatusBox.Size = UDim2.new(1, -16, 0, 38)
+tbStatusBox.Position = UDim2.new(0, 8, 0, 267)
 tbStatusBox.BackgroundColor3 = Color3.fromRGB(24, 28, 40)
 tbStatusBox.BorderSizePixel = 0
-tbStatusBox.Text = "هروب مع إعطاء: يعطي القنبلة للعدو فوراً ثم يهرب، ووضع AFK يحميك، ودخول مع الناس يعيد دخولك."
+tbStatusBox.Text = "منع تكرار الأخطاء مفعّل: يمنع تكرار المحاولات الفاشلة والقفزات العشوائية."
 tbStatusBox.TextWrapped = true
 tbStatusBox.TextColor3 = Color3.fromRGB(205, 220, 245)
 tbStatusBox.TextSize = 9
@@ -489,7 +493,7 @@ local function syncLayout()
 	if activeView == "FLY" then
 		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 326)
 	elseif activeView == "TIMEBOMB" then
-		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 372)
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 398)
 	else
 		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 292)
 	end
@@ -584,16 +588,24 @@ local function startFlight()
 	bg.Parent = root
 end
 
--- دالة الدخول التلقائي مع الناس عند انتهاء الجيم أو الخروج
+-- دخول تلقائي محمي من التكرار المتلاحق
 local function joinPeopleMatchNow()
-	if rejoinCooldown > 0 then return end
-	rejoinCooldown = 4.0
-	pcall(function()
-		if #Players:GetPlayers() > 1 and game.JobId and game.JobId ~= "" then
-			TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
-		else
-			TeleportService:Teleport(game.PlaceId, player)
-		end
+	if isTeleportingMatch then return end
+	if antiRepeatEnabled and rejoinCooldown > 0 then return end
+
+	isTeleportingMatch = true
+	rejoinCooldown = antiRepeatEnabled and 8.0 or 3.0
+
+	task.spawn(function()
+		pcall(function()
+			if #Players:GetPlayers() > 1 and game.JobId and game.JobId ~= "" then
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+			else
+				TeleportService:Teleport(game.PlaceId, player)
+			end
+		end)
+		task.wait(4.0)
+		isTeleportingMatch = false
 	end)
 end
 
@@ -615,6 +627,19 @@ local function syncJoinPeopleButtons()
 	tbJoinPeopleBtn.BackgroundColor3 = col
 end
 
+local function setAntiRepeatState(state)
+	antiRepeatEnabled = state
+	if antiRepeatEnabled then
+		tbAntiRepeatBtn.Text = "منع تكرار الأخطاء: ON"
+		tbAntiRepeatBtn.BackgroundColor3 = Color3.fromRGB(45, 135, 215)
+		tbStatusBox.Text = "منع تكرار الأخطاء مفعّل: يمنع تكرار المحاولات الفاشلة والقفزات العشوائية."
+	else
+		tbAntiRepeatBtn.Text = "منع تكرار الأخطاء: OFF"
+		tbAntiRepeatBtn.BackgroundColor3 = Color3.fromRGB(75, 80, 95)
+		tbStatusBox.Text = "منع تكرار الأخطاء متوقف."
+	end
+end
+
 local function setAfkModeState(state)
 	afkModeEnabled = state
 	syncAfkButtons()
@@ -633,11 +658,11 @@ local function setAutoJoinPeopleState(state)
 	autoJoinPeopleEnabled = state
 	syncJoinPeopleButtons()
 	if autoJoinPeopleEnabled then
-		tbStatusBox.Text = "دخول مع الناس مفعّل: سيدخلك تلقائياً مع اللاعبين عند انتهاء الجيم أو الخروج."
+		tbStatusBox.Text = "دخول مع الناس مفعّل مع حماية من تكرار محاولات الانتقال."
 	end
 end
 
--- دوال تايم بومب (فحص القنبلة، الأعداء، الإيمبوت، التمرير، الهروب، هروب مع إعطاء، وسرعة اللف)
+-- دوال تايم بومب
 local function doesCharacterHaveBomb(char)
 	if not char then return false end
 	for _, obj in ipairs(char:GetDescendants()) do
@@ -753,23 +778,49 @@ local function applyProtectedEnemyAim(targetHead, dt)
 	end
 end
 
-local function getNearestEnemyRoot(myRoot, maxRange)
-	local nearestRoot = nil
-	local nearestDist = maxRange or math.huge
+local function isPlayerInRepeatCooldown(plr)
+	if not antiRepeatEnabled or not plr then return false end
+	local untilTime = passedTargetCooldowns[plr.UserId]
+	return untilTime and os.clock() < untilTime
+end
+
+local function markPlayerPassedCooldown(plr)
+	if not antiRepeatEnabled or not plr then return end
+	passedTargetCooldowns[plr.UserId] = os.clock() + 1.2
+end
+
+local function getNearestEnemyCandidate(myRoot, maxRange)
+	local bestRoot, bestPlr = nil, nil
+	local bestDist = maxRange or math.huge
+	local fallbackRoot, fallbackPlr = nil, nil
+	local fallbackDist = maxRange or math.huge
+
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if isEnemyPlayer(plr) and plr.Character then
 			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
 			local r = plr.Character:FindFirstChild("HumanoidRootPart")
 			if hum and hum.Health > 0 and r then
 				local d = (r.Position - myRoot.Position).Magnitude
-				if d <= nearestDist then
-					nearestDist = d
-					nearestRoot = r
+				if d <= (maxRange or math.huge) then
+					if d < fallbackDist then
+						fallbackDist = d
+						fallbackRoot = r
+						fallbackPlr = plr
+					end
+					if not isPlayerInRepeatCooldown(plr) and d < bestDist then
+						bestDist = d
+						bestRoot = r
+						bestPlr = plr
+					end
 				end
 			end
 		end
 	end
-	return nearestRoot, nearestDist
+
+	if bestRoot then
+		return bestRoot, bestDist, bestPlr
+	end
+	return fallbackRoot, fallbackDist, fallbackPlr
 end
 
 local function getNearestBombCarrierRoot(myRoot)
@@ -793,7 +844,7 @@ end
 
 local function performEscapeStep(root, hum, safeDt)
 	local carrierRoot, carrierDist = getNearestBombCarrierRoot(root)
-	local enemyRoot, enemyDist = getNearestEnemyRoot(root, 85)
+	local enemyRoot, enemyDist = getNearestEnemyCandidate(root, 85)
 	local threatRoot = carrierRoot or ((enemyDist and enemyDist < 30) and enemyRoot or nil)
 	local moveSpeed = math.max(hum.WalkSpeed, 36)
 	local moveDir
@@ -841,10 +892,10 @@ local function applyTimeBombActions(char, hum, root, dt)
 		root.AssemblyAngularVelocity = Vector3.new(0, math.clamp(spinSpeedRadPerSec, 0, 36), 0)
 	end
 
-	-- هروب مع إعطاء: أول ما تكون القنبلة معك يعطيها للعدو ثم يهرب
+	-- هروب مع إعطاء: يعطي القنبلة للعدو ثم يهرب بدون تكرار عشوائي على نفس اللاعب
 	if tbPassAndRunEnabled then
 		if hasBomb then
-			local enemyRoot, enemyDist = getNearestEnemyRoot(root, passReachRange)
+			local enemyRoot, enemyDist, enemyPlr = getNearestEnemyCandidate(root, passReachRange)
 			if enemyRoot then
 				local toEnemy = enemyRoot.Position - root.Position
 				local flatDir = Vector3.new(toEnemy.X, 0, toEnemy.Z)
@@ -859,6 +910,7 @@ local function applyTimeBombActions(char, hum, root, dt)
 					else
 						local passPos = enemyRoot.Position - (flatDir * 1.6)
 						root.CFrame = CFrame.lookAt(passPos, Vector3.new(enemyRoot.Position.X, passPos.Y, enemyRoot.Position.Z))
+						markPlayerPassedCooldown(enemyPlr)
 						postPassFleeTimer = 1.35
 					end
 					return
@@ -870,9 +922,9 @@ local function applyTimeBombActions(char, hum, root, dt)
 		end
 	end
 
-	-- إعطاء للعدو قنبلة (يعطي حتى لو العدو بعيد شوي ضمن مدى passReachRange)
+	-- إعطاء للعدو قنبلة
 	if tbAutoPassEnabled and hasBomb and passStepCooldown <= 0 then
-		local enemyRoot, enemyDist = getNearestEnemyRoot(root, passReachRange)
+		local enemyRoot, enemyDist, enemyPlr = getNearestEnemyCandidate(root, passReachRange)
 		if enemyRoot then
 			local toEnemy = enemyRoot.Position - root.Position
 			local flatDir = Vector3.new(toEnemy.X, 0, toEnemy.Z)
@@ -887,14 +939,15 @@ local function applyTimeBombActions(char, hum, root, dt)
 				else
 					local passPos = enemyRoot.Position - (flatDir * 1.8)
 					root.CFrame = CFrame.lookAt(passPos, Vector3.new(enemyRoot.Position.X, passPos.Y, enemyRoot.Position.Z))
-					passStepCooldown = 0.03
+					markPlayerPassedCooldown(enemyPlr)
+					passStepCooldown = antiRepeatEnabled and 0.14 or 0.03
 				end
 				return
 			end
 		end
 	end
 
-	-- هروب من القنبلة (إذا القنبلة ليست معك: يتحرك باستمرار ولا يقعد في مكان واحد)
+	-- هروب من القنبلة
 	if tbEscapeEnabled and not hasBomb then
 		performEscapeStep(root, hum, safeDt)
 	end
@@ -974,16 +1027,16 @@ local function activateTimeBombSuite()
 	setTimeBombPassAndRunState(true)
 	setTimeBombSpinState(true)
 	setTimeBombGuardState(true)
+	setAntiRepeatState(true)
 	guardEnabled = true
 	antiFallEnabled = true
 	guardBtn.Text = "حماية ضد الدفع: ON"
 	guardBtn.BackgroundColor3 = Color3.fromRGB(205, 115, 30)
 	antiFallBtn.Text = "مضاد السقوط: ON"
 	antiFallBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 120)
-	tbStatusBox.Text = "تم تفعيل وضع تايم بومب بالكامل: إيمبوت + هروب مع إعطاء + سرعة لف وحماية."
+	tbStatusBox.Text = "تم تفعيل وضع تايم بومب بالكامل مع منع تكرار الأخطاء."
 end
 
--- منع الخمول التلقائي (Anti-AFK)
 player.Idled:Connect(function()
 	if afkModeEnabled then
 		pcall(function()
@@ -1052,6 +1105,10 @@ tbJoinPeopleBtn.Activated:Connect(function()
 	if nextState then
 		joinPeopleMatchNow()
 	end
+end)
+
+tbAntiRepeatBtn.Activated:Connect(function()
+	setAntiRepeatState(not antiRepeatEnabled)
 end)
 
 bioBtn.Activated:Connect(function()
@@ -1227,12 +1284,12 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- دخول تلقائي مع الناس إذا بقيت وحيداً في السيرفر
-	if autoJoinPeopleEnabled and #Players:GetPlayers() <= 1 and rejoinCooldown <= 0 then
+	-- دخول تلقائي مع الناس محمي من التكرار
+	if autoJoinPeopleEnabled and #Players:GetPlayers() <= 1 and not isTeleportingMatch and (not antiRepeatEnabled or rejoinCooldown <= 0) then
 		joinPeopleMatchNow()
 	end
 
-	-- تحديث دائرة الإيمبوت وتصويب العدو (رأس محمي)
+	-- تحديث دائرة الإيمبوت وتصويب العدو
 	if tbAimbotEnabled then
 		local hue = (os.clock() * 0.45) % 1
 		local rainbowColor = Color3.fromHSV(hue, 0.9, 1)
@@ -1259,7 +1316,6 @@ RunService.RenderStepped:Connect(function(dt)
 		applyMoveSpeed()
 	end
 
-	-- ميزات تايم بومب (إعطاء قنبلة + هروب + هروب مع إعطاء + سرعة لف)
 	if tbAutoPassEnabled or tbEscapeEnabled or tbPassAndRunEnabled or tbFastSpinEnabled then
 		pcall(applyTimeBombActions, char, hum, root, dt)
 	end
@@ -1281,12 +1337,13 @@ RunService.RenderStepped:Connect(function(dt)
 	if (antiFallEnabled or afkModeEnabled or tbSafeGuardEnabled) and not flyEnabled then
 		local velY = root.AssemblyLinearVelocity.Y
 		local isFallingFast = (velY < -65) or (root.Position.Y < -35)
+		local recoveryCooldown = antiRepeatEnabled and 1.1 or 0.5
 		if isFallingFast and lastSafeCFrame and fallCooldown <= 0 then
-			fallCooldown = 0.6
+			fallCooldown = recoveryCooldown
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.AssemblyAngularVelocity = Vector3.zero
 			root.CFrame = lastSafeCFrame + Vector3.new(0, 2, 0)
-		elseif not isFallingFast and root.Position.Y > -20 and hum:GetState() ~= Enum.HumanoidStateType.Freefall then
+		elseif not isFallingFast and root.Position.Y > -20 and hum.FloorMaterial ~= Enum.Material.Air then
 			lastSafeCFrame = root.CFrame
 		end
 	end
@@ -1321,6 +1378,8 @@ player.CharacterAdded:Connect(function()
 	stopFlight()
 	aimCooldown = 0.75
 	postPassFleeTimer = 0
+	isTeleportingMatch = false
+	passedTargetCooldowns = {}
 	lastSafeCFrame = nil
 	fallCooldown = 0
 	task.wait(0.2)
@@ -1330,6 +1389,7 @@ end)
 setActiveView("HUB")
 syncAfkButtons()
 syncJoinPeopleButtons()
+setAntiRepeatState(true)
 
 task.spawn(function()
 	local tween = TweenService:Create(
