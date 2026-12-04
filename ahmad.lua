@@ -6,6 +6,7 @@ local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local VirtualUser = game:GetService("VirtualUser")
+local Lighting = game:GetService("Lighting")
 local Camera = workspace.CurrentCamera
 
 local WEBHOOK_URL = "" -- ضع رابط Webhook هنا إذا أردت إشعار الديسكورد
@@ -14,7 +15,7 @@ local SCRIPT_BRAND = "أحمد • تايم بومب وطيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب مع نظام منع تكرار الأخطاء والمحاولات."
+local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب مع تقليل الجودة لتخفيف اللاج ومنع تكرار الأخطاء."
 
 local player = Players.LocalPlayer
 
@@ -37,7 +38,7 @@ local defaultWalkSpeed = 16
 local defaultJumpPower = 50
 local defaultJumpHeight = 7.2
 
--- متغيرات تايم بومب ومنع التكرار
+-- متغيرات تايم بومب، تقليل الجودة، ومنع التكرار
 local tbAimbotEnabled = false
 local tbAutoPassEnabled = false
 local tbEscapeEnabled = false
@@ -45,6 +46,7 @@ local tbPassAndRunEnabled = false
 local tbFastSpinEnabled = false
 local tbSafeGuardEnabled = true
 local antiRepeatEnabled = true
+local lowQualityLagEnabled = false
 local afkModeEnabled = false
 local autoJoinPeopleEnabled = false
 
@@ -63,7 +65,10 @@ local postPassFleeTimer = 0
 local afkPulseTimer = 0
 local rejoinCooldown = 0
 local isTeleportingMatch = false
-local passedTargetCooldowns = {} -- [UserId] = timestamp
+local lagSweepTimer = 0
+local passedTargetCooldowns = {}
+local hiddenVisualParts = {}
+local disabledParticles = {}
 
 -- حالة القوائم الثلاث
 local minimized = false
@@ -228,11 +233,11 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الإطار الرئيسي للثلاث قوائم
 local MAIN_W = 232
-local MAIN_H = 408
+local MAIN_H = 428
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.1, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.08, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -373,7 +378,7 @@ hubHint.Size = UDim2.new(1, -16, 0, 32)
 hubHint.Position = UDim2.new(0, 8, 0, 4)
 hubHint.BackgroundColor3 = Color3.fromRGB(25, 29, 41)
 hubHint.BorderSizePixel = 0
-hubHint.Text = "اختر القائمة أو فعّل الدخول مع الناس / AFK:"
+hubHint.Text = "اختر القائمة أو فعّل تقليل اللاج / AFK:"
 hubHint.TextColor3 = Color3.fromRGB(205, 218, 245)
 hubHint.TextSize = 10
 hubHint.Font = Enum.Font.GothamBold
@@ -383,8 +388,9 @@ Instance.new("UICorner", hubHint).CornerRadius = UDim.new(0, 7)
 local openFlyMenuBtn = makeBtn(hubPage, "فتح قائمة الطيران", 42, Color3.fromRGB(35, 135, 175))
 local openBombMenuBtn = makeBtn(hubPage, "فتح قائمة سكربت تايم بومب", 74, Color3.fromRGB(185, 65, 95))
 local quickBombEnterBtn = makeBtn(hubPage, "دخول سريع: تفعيل تايم بومب", 106, Color3.fromRGB(145, 55, 180))
-local hubAfkBtn = makeBtn(hubPage, "وضع AFK: OFF", 138, Color3.fromRGB(95, 80, 165))
-local hubJoinPeopleBtn = makeBtn(hubPage, "دخول مع الناس: OFF", 170, Color3.fromRGB(30, 135, 125))
+local hubLowQualityBtn = makeBtn(hubPage, "تقليل الجودة (مضاد لاج): OFF", 138, Color3.fromRGB(45, 125, 185))
+local hubAfkBtn = makeBtn(hubPage, "وضع AFK: OFF", 170, Color3.fromRGB(95, 80, 165))
+local hubJoinPeopleBtn = makeBtn(hubPage, "دخول مع الناس: OFF", 202, Color3.fromRGB(30, 135, 125))
 
 -- 2) قائمة الطيران
 local flyPage = Instance.new("Frame")
@@ -416,17 +422,18 @@ local tbPassBtn = makeBtn(bombPage, "إعطاء للعدو قنبلة: OFF", 33,
 local tbEscapeBtn = makeBtn(bombPage, "هروب من قنبلة: OFF", 62, Color3.fromRGB(35, 155, 135))
 local tbPassAndRunBtn = makeBtn(bombPage, "هروب مع إعطاء: OFF", 91, Color3.fromRGB(215, 110, 35))
 local tbSpinBtn = makeBtn(bombPage, "سرعة لف (قنبلة سريعة): OFF", 120, Color3.fromRGB(45, 130, 195))
-local tbAfkBtn = makeBtn(bombPage, "وضع AFK: OFF", 149, Color3.fromRGB(95, 80, 165))
-local tbJoinPeopleBtn = makeBtn(bombPage, "دخول مع الناس: OFF", 178, Color3.fromRGB(30, 135, 125))
-local tbAntiRepeatBtn = makeBtn(bombPage, "منع تكرار الأخطاء: ON", 207, Color3.fromRGB(45, 135, 215))
-local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 236, Color3.fromRGB(30, 145, 115))
+local tbLowQualityBtn = makeBtn(bombPage, "تقليل الجودة (مضاد لاج): OFF", 149, Color3.fromRGB(45, 125, 185))
+local tbAfkBtn = makeBtn(bombPage, "وضع AFK: OFF", 178, Color3.fromRGB(95, 80, 165))
+local tbJoinPeopleBtn = makeBtn(bombPage, "دخول مع الناس: OFF", 207, Color3.fromRGB(30, 135, 125))
+local tbAntiRepeatBtn = makeBtn(bombPage, "منع تكرار الأخطاء: ON", 236, Color3.fromRGB(45, 135, 215))
+local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 265, Color3.fromRGB(30, 145, 115))
 
 local tbStatusBox = Instance.new("TextLabel")
-tbStatusBox.Size = UDim2.new(1, -16, 0, 38)
-tbStatusBox.Position = UDim2.new(0, 8, 0, 267)
+tbStatusBox.Size = UDim2.new(1, -16, 0, 34)
+tbStatusBox.Position = UDim2.new(0, 8, 0, 296)
 tbStatusBox.BackgroundColor3 = Color3.fromRGB(24, 28, 40)
 tbStatusBox.BorderSizePixel = 0
-tbStatusBox.Text = "منع تكرار الأخطاء مفعّل: يمنع تكرار المحاولات الفاشلة والقفزات العشوائية."
+tbStatusBox.Text = "تقليل الجودة يخفف اللاج ويقلل العناصر الثقيلة مع منع تكرار الأخطاء."
 tbStatusBox.TextWrapped = true
 tbStatusBox.TextColor3 = Color3.fromRGB(205, 220, 245)
 tbStatusBox.TextSize = 9
@@ -493,9 +500,118 @@ local function syncLayout()
 	if activeView == "FLY" then
 		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 326)
 	elseif activeView == "TIMEBOMB" then
-		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 398)
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 424)
 	else
-		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 292)
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 324)
+	end
+end
+
+-- دوال تقليل الجودة وتخفيف اللاج بشكل آمن
+local function applyUltraLowQualityMode()
+	pcall(function()
+		local okSettings, userSettings = pcall(function() return UserSettings() end)
+		if okSettings and userSettings then
+			local gameSettings = userSettings:FindFirstChildOfClass("UserGameSettings") or userSettings:FindFirstChild("GameSettings")
+			if gameSettings then
+				pcall(function() gameSettings.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1 end)
+			end
+		end
+	end)
+
+	pcall(function()
+		settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+	end)
+
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 1e6
+		for _, eff in ipairs(Lighting:GetChildren()) do
+			if eff:IsA("PostEffect") or eff:IsA("Atmosphere") then
+				eff.Enabled = false
+			end
+		end
+	end)
+
+	pcall(function()
+		if workspace.Terrain then
+			workspace.Terrain.Decoration = false
+			workspace.Terrain.WaterWaveSize = 0
+			workspace.Terrain.WaterWaveSpeed = 0
+			workspace.Terrain.WaterReflectance = 0
+			workspace.Terrain.WaterTransparency = 1
+		end
+	end)
+
+	local processedCount = 0
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		processedCount += 1
+		if processedCount > 1200 then
+			break
+		end
+
+		if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+			if obj.Enabled then
+				disabledParticles[obj] = true
+				obj.Enabled = false
+			end
+		elseif obj:IsA("BasePart") then
+			local char = player.Character
+			if not (char and obj:IsDescendantOf(char)) and not obj.Anchored then
+				local n = string.lower(obj.Name)
+				if n:find("decor") or n:find("leaf") or n:find("foliage") or n:find("prop") or n:find("effect") then
+					if obj.LocalTransparencyModifier < 1 and hiddenVisualParts[obj] == nil then
+						hiddenVisualParts[obj] = obj.LocalTransparencyModifier
+						obj.LocalTransparencyModifier = 1
+						obj.CanCollide = false
+					end
+				end
+			end
+		end
+	end
+end
+
+local function restoreQualityMode()
+	for effObj, wasEnabled in pairs(disabledParticles) do
+		if wasEnabled and effObj and effObj.Parent then
+			pcall(function() effObj.Enabled = true end)
+		end
+	end
+	disabledParticles = {}
+
+	for partObj, oldMod in pairs(hiddenVisualParts) do
+		if partObj and partObj.Parent then
+			pcall(function() partObj.LocalTransparencyModifier = oldMod end)
+		end
+	end
+	hiddenVisualParts = {}
+
+	pcall(function()
+		Lighting.GlobalShadows = true
+		if workspace.Terrain then
+			workspace.Terrain.Decoration = true
+		end
+	end)
+end
+
+local function syncLowQualityButtons()
+	local txt = lowQualityLagEnabled and "تقليل الجودة (مضاد لاج): ON" or "تقليل الجودة (مضاد لاج): OFF"
+	local col = lowQualityLagEnabled and Color3.fromRGB(35, 165, 225) or Color3.fromRGB(45, 125, 185)
+	hubLowQualityBtn.Text = txt
+	hubLowQualityBtn.BackgroundColor3 = col
+	tbLowQualityBtn.Text = txt
+	tbLowQualityBtn.BackgroundColor3 = col
+end
+
+local function setLowQualityLagState(state)
+	lowQualityLagEnabled = state
+	syncLowQualityButtons()
+	if lowQualityLagEnabled then
+		lagSweepTimer = 0
+		applyUltraLowQualityMode()
+		tbStatusBox.Text = "تقليل الجودة مفعّل: جودة ضعيفة جداً وتخفيف العناصر الثقيلة لتقليل اللاج."
+	else
+		restoreQualityMode()
+		tbStatusBox.Text = "تم إرجاع إعدادات الجودة الطبيعية."
 	end
 end
 
@@ -882,7 +998,6 @@ local function applyTimeBombActions(char, hum, root, dt)
 		postPassFleeTimer = 1.35
 	end
 
-	-- سرعة لف محمية لتسريع تمرير القنبلة بدون فقدان توازن
 	if tbFastSpinEnabled and (hasBomb or tbAutoPassEnabled or tbPassAndRunEnabled) then
 		local currentPos = root.Position
 		local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
@@ -892,7 +1007,6 @@ local function applyTimeBombActions(char, hum, root, dt)
 		root.AssemblyAngularVelocity = Vector3.new(0, math.clamp(spinSpeedRadPerSec, 0, 36), 0)
 	end
 
-	-- هروب مع إعطاء: يعطي القنبلة للعدو ثم يهرب بدون تكرار عشوائي على نفس اللاعب
 	if tbPassAndRunEnabled then
 		if hasBomb then
 			local enemyRoot, enemyDist, enemyPlr = getNearestEnemyCandidate(root, passReachRange)
@@ -922,7 +1036,6 @@ local function applyTimeBombActions(char, hum, root, dt)
 		end
 	end
 
-	-- إعطاء للعدو قنبلة
 	if tbAutoPassEnabled and hasBomb and passStepCooldown <= 0 then
 		local enemyRoot, enemyDist, enemyPlr = getNearestEnemyCandidate(root, passReachRange)
 		if enemyRoot then
@@ -947,7 +1060,6 @@ local function applyTimeBombActions(char, hum, root, dt)
 		end
 	end
 
-	-- هروب من القنبلة
 	if tbEscapeEnabled and not hasBomb then
 		performEscapeStep(root, hum, safeDt)
 	end
@@ -1081,6 +1193,14 @@ quickBombEnterBtn.Activated:Connect(function()
 	showBio = false
 	activateTimeBombSuite()
 	syncLayout()
+end)
+
+hubLowQualityBtn.Activated:Connect(function()
+	setLowQualityLagState(not lowQualityLagEnabled)
+end)
+
+tbLowQualityBtn.Activated:Connect(function()
+	setLowQualityLagState(not lowQualityLagEnabled)
 end)
 
 hubAfkBtn.Activated:Connect(function()
@@ -1272,7 +1392,16 @@ RunService.RenderStepped:Connect(function(dt)
 		rejoinCooldown = math.max(0, rejoinCooldown - dt)
 	end
 
-	-- نبض حماية AFK دوري
+	-- تحديث دوري خفيف لتقليل الجودة وتخفيف اللاج
+	if lowQualityLagEnabled then
+		lagSweepTimer += dt
+		local sweepInterval = antiRepeatEnabled and 6.0 or 2.5
+		if lagSweepTimer >= sweepInterval then
+			lagSweepTimer = 0
+			applyUltraLowQualityMode()
+		end
+	end
+
 	if afkModeEnabled then
 		afkPulseTimer += dt
 		if afkPulseTimer >= 45 then
@@ -1284,12 +1413,10 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- دخول تلقائي مع الناس محمي من التكرار
 	if autoJoinPeopleEnabled and #Players:GetPlayers() <= 1 and not isTeleportingMatch and (not antiRepeatEnabled or rejoinCooldown <= 0) then
 		joinPeopleMatchNow()
 	end
 
-	-- تحديث دائرة الإيمبوت وتصويب العدو
 	if tbAimbotEnabled then
 		local hue = (os.clock() * 0.45) % 1
 		local rainbowColor = Color3.fromHSV(hue, 0.9, 1)
@@ -1382,6 +1509,9 @@ player.CharacterAdded:Connect(function()
 	passedTargetCooldowns = {}
 	lastSafeCFrame = nil
 	fallCooldown = 0
+	if lowQualityLagEnabled then
+		task.delay(0.5, applyUltraLowQualityMode)
+	end
 	task.wait(0.2)
 	applyMoveSpeed()
 end)
@@ -1389,6 +1519,7 @@ end)
 setActiveView("HUB")
 syncAfkButtons()
 syncJoinPeopleButtons()
+syncLowQualityButtons()
 setAntiRepeatState(true)
 
 task.spawn(function()
