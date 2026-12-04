@@ -89,7 +89,7 @@ local titleLbl = Instance.new("TextLabel")
 titleLbl.Size = UDim2.new(1, -68, 1, 0)
 titleLbl.Position = UDim2.new(0, 10, 0, 0)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "تحديد اسم عضو"
+titleLbl.Text = "أحمد • تحكم الأعضاء"
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.TextColor3 = Color3.fromRGB(245, 248, 255)
 titleLbl.TextSize = 13
@@ -184,7 +184,6 @@ local spectateBtn = makeActionBtn("مراقبة عضو: OFF", 0.5, 3, 0.5, -11, 
 local hitBtn = makeActionBtn("ضرب عضو", 0, 8, 0.5, -11, 224, Color3.fromRGB(185, 95, 30))
 local flingBtn = makeActionBtn("طيران العضو: OFF", 0.5, 3, 0.5, -11, 224, Color3.fromRGB(155, 45, 75))
 
--- خيارات إضافية مقترحة: العودة لمكانك + إيقاف الكل
 local returnBtn = makeActionBtn("العودة لمكاني", 0, 8, 0.5, -11, 256, Color3.fromRGB(80, 75, 165))
 local stopAllBtn = makeActionBtn("إيقاف الكل", 0.5, 3, 0.5, -11, 256, Color3.fromRGB(120, 45, 55))
 
