@@ -12,7 +12,7 @@ local SCRIPT_BRAND = "أحمد • تايم بومب وطيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب (إيمبوت عدو، إعطاء قنبلة، سرعة لف سريعة ومحمية)."
+local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب (إيمبوت عدو، إعطاء قنبلة بمدى أوسع، هروب من القنبلة، وسرعة لف سريعة ومحمية)."
 
 local player = Players.LocalPlayer
 
@@ -38,6 +38,7 @@ local defaultJumpHeight = 7.2
 -- متغيرات تايم بومب
 local tbAimbotEnabled = false
 local tbAutoPassEnabled = false
+local tbEscapeEnabled = false
 local tbFastSpinEnabled = false
 local tbSafeGuardEnabled = true
 
@@ -47,8 +48,11 @@ local aimMaxTurnDegPerSec = 430
 local aimMaxDistance = 550
 local aimLastStepClock = os.clock()
 local aimCooldown = 0
-local spinSpeedRadPerSec = 26 -- سرعة لف سريعة ومنضبطة للقنبلة
+local spinSpeedRadPerSec = 28 -- سرعة لف سريعة ومنضبطة للقنبلة
 local passStepCooldown = 0
+local passReachRange = 120 -- مدى أوسع لتمرير القنبلة حتى لو العدو بعيد شوي
+local escapeStrafeDir = 1
+local escapeSwitchTimer = 0
 
 -- حالة القوائم الثلاث
 local minimized = false
@@ -213,11 +217,11 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الإطار الرئيسي للثلاث قوائم
 local MAIN_W = 228
-local MAIN_H = 312
+local MAIN_H = 336
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.18, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.16, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -370,11 +374,11 @@ local openBombMenuBtn = makeBtn(hubPage, "فتح قائمة سكربت تايم 
 local quickBombEnterBtn = makeBtn(hubPage, "دخول سريع: تفعيل تايم بومب", 114, Color3.fromRGB(145, 55, 180))
 
 local hubInfoLbl = Instance.new("TextLabel")
-hubInfoLbl.Size = UDim2.new(1, -16, 0, 42)
+hubInfoLbl.Size = UDim2.new(1, -16, 0, 44)
 hubInfoLbl.Position = UDim2.new(0, 8, 0, 150)
 hubInfoLbl.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
 hubInfoLbl.BorderSizePixel = 0
-hubInfoLbl.Text = "تايم بومب: إيمبوت عدو + إعطاء قنبلة + سرعة لف سريعة وحماية"
+hubInfoLbl.Text = "تايم بومب: إيمبوت عدو + إعطاء قنبلة + هروب من القنبلة + سرعة لف وحماية"
 hubInfoLbl.TextWrapped = true
 hubInfoLbl.TextColor3 = Color3.fromRGB(165, 185, 220)
 hubInfoLbl.TextSize = 10
@@ -408,16 +412,17 @@ bombPage.Visible = false
 bombPage.Parent = body
 
 local tbAimBtn = makeBtn(bombPage, "إيمبوت على عدو (رأس): OFF", 4, Color3.fromRGB(145, 45, 175))
-local tbPassBtn = makeBtn(bombPage, "إعطاء للعدو قنبلة: OFF", 36, Color3.fromRGB(200, 75, 55))
-local tbSpinBtn = makeBtn(bombPage, "سرعة لف (قنبلة سريعة): OFF", 68, Color3.fromRGB(45, 130, 195))
-local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 100, Color3.fromRGB(30, 145, 115))
+local tbPassBtn = makeBtn(bombPage, "إعطاء للعدو قنبلة: OFF", 34, Color3.fromRGB(200, 75, 55))
+local tbEscapeBtn = makeBtn(bombPage, "هروب من قنبلة: OFF", 64, Color3.fromRGB(35, 155, 135))
+local tbSpinBtn = makeBtn(bombPage, "سرعة لف (قنبلة سريعة): OFF", 94, Color3.fromRGB(45, 130, 195))
+local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 124, Color3.fromRGB(30, 145, 115))
 
 local tbStatusBox = Instance.new("TextLabel")
-tbStatusBox.Size = UDim2.new(1, -16, 0, 74)
-tbStatusBox.Position = UDim2.new(0, 8, 0, 136)
+tbStatusBox.Size = UDim2.new(1, -16, 0, 64)
+tbStatusBox.Position = UDim2.new(0, 8, 0, 156)
 tbStatusBox.BackgroundColor3 = Color3.fromRGB(24, 28, 40)
 tbStatusBox.BorderSizePixel = 0
-tbStatusBox.Text = "وضع تايم بومب جاهز: إيمبوت عدو + تمرير قنبلة تلقائي + سرعة لف سريعة وحماية ضد الدفع والسقوط."
+tbStatusBox.Text = "هروب من قنبلة يحركك باستمرار عند عدم وجود القنبلة، وإعطاء القنبلة يصل للعدو حتى لو بعيد شوي."
 tbStatusBox.TextWrapped = true
 tbStatusBox.TextColor3 = Color3.fromRGB(205, 220, 245)
 tbStatusBox.TextSize = 10
@@ -483,6 +488,8 @@ local function syncLayout()
 	setActiveView(activeView)
 	if activeView == "FLY" then
 		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 326)
+	elseif activeView == "TIMEBOMB" then
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 312)
 	else
 		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 296)
 	end
@@ -577,7 +584,7 @@ local function startFlight()
 	bg.Parent = root
 end
 
--- دوال تايم بومب (فحص القنبلة، الأعداء، الإيمبوت، التمرير، وسرعة اللف المحمية)
+-- دوال تايم بومب (فحص القنبلة، الأعداء، الإيمبوت، التمرير، الهروب المستمر، وسرعة اللف المحمية)
 local function doesCharacterHaveBomb(char)
 	if not char then return false end
 	for _, obj in ipairs(char:GetDescendants()) do
@@ -693,11 +700,30 @@ local function applyProtectedEnemyAim(targetHead, dt)
 	end
 end
 
-local function getNearestEnemyRoot(myRoot)
+local function getNearestEnemyRoot(myRoot, maxRange)
+	local nearestRoot = nil
+	local nearestDist = maxRange or math.huge
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isEnemyPlayer(plr) and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local r = plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and r then
+				local d = (r.Position - myRoot.Position).Magnitude
+				if d <= nearestDist then
+					nearestDist = d
+					nearestRoot = r
+				end
+			end
+		end
+	end
+	return nearestRoot, nearestDist
+end
+
+local function getNearestBombCarrierRoot(myRoot)
 	local nearestRoot = nil
 	local nearestDist = math.huge
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if isEnemyPlayer(plr) and plr.Character then
+		if isEnemyPlayer(plr) and plr.Character and doesCharacterHaveBomb(plr.Character) then
 			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
 			local r = plr.Character:FindFirstChild("HumanoidRootPart")
 			if hum and hum.Health > 0 and r then
@@ -712,52 +738,74 @@ local function getNearestEnemyRoot(myRoot)
 	return nearestRoot, nearestDist
 end
 
-local function applyTimeBombPassAndSpin(char, hum, root, dt)
+local function applyTimeBombPassEscapeAndSpin(char, hum, root, dt)
 	local safeDt = math.clamp(dt or 0.016, 0.001, 0.05)
 	local hasBomb = doesCharacterHaveBomb(char)
-	local enemyRoot, enemyDist = getNearestEnemyRoot(root)
 
-	-- سرعة لف محمية (دوران سلس ومنضبط لتمرير القنبلة بدون فقدان توازن)
+	escapeSwitchTimer += safeDt
+	if escapeSwitchTimer >= 0.65 then
+		escapeSwitchTimer = 0
+		escapeStrafeDir = -escapeStrafeDir
+	end
+
+	-- سرعة لف محمية لتسريع تمرير القنبلة بدون فقدان توازن
 	if tbFastSpinEnabled and (hasBomb or tbAutoPassEnabled) then
 		local currentPos = root.Position
 		local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
 		local nextYaw = yaw + (spinSpeedRadPerSec * safeDt)
 		local targetFlat = CFrame.new(currentPos) * CFrame.Angles(0, nextYaw, 0)
-		root.CFrame = root.CFrame:Lerp(targetFlat, math.clamp(safeDt * 24, 0.2, 0.9))
-		root.AssemblyAngularVelocity = Vector3.new(0, math.clamp(spinSpeedRadPerSec, 0, 35), 0)
+		root.CFrame = root.CFrame:Lerp(targetFlat, math.clamp(safeDt * 26, 0.25, 0.92))
+		root.AssemblyAngularVelocity = Vector3.new(0, math.clamp(spinSpeedRadPerSec, 0, 36), 0)
 	end
 
-	-- إعطاء للعدو قنبلة (أو الابتعاد التلقائي إذا القنبلة مع عدو قريب)
-	if tbAutoPassEnabled and enemyRoot and passStepCooldown <= 0 then
-		if hasBomb then
+	-- إعطاء للعدو قنبلة (يعطي حتى لو العدو بعيد شوي ضمن مدى passReachRange)
+	if tbAutoPassEnabled and hasBomb and passStepCooldown <= 0 then
+		local enemyRoot, enemyDist = getNearestEnemyRoot(root, passReachRange)
+		if enemyRoot then
 			local toEnemy = enemyRoot.Position - root.Position
 			local flatDir = Vector3.new(toEnemy.X, 0, toEnemy.Z)
-			if flatDir.Magnitude > 0.5 then
+			if flatDir.Magnitude > 0.2 then
 				flatDir = flatDir.Unit
-				local stepSpeed = math.max(hum.WalkSpeed, 34)
-				if enemyDist > 4.5 then
-					local desiredPos = root.Position + (flatDir * math.min(enemyDist - 2.2, stepSpeed * safeDt))
-					local nextCf = CFrame.lookAt(desiredPos, Vector3.new(enemyRoot.Position.X, desiredPos.Y, enemyRoot.Position.Z))
-					root.CFrame = nextCf
-					root.AssemblyLinearVelocity = Vector3.new(flatDir.X * stepSpeed, math.max(root.AssemblyLinearVelocity.Y, -10), flatDir.Z * stepSpeed)
+				local passSpeed = math.max(hum.WalkSpeed, 46)
+				if enemyDist > 3.2 then
+					local stepDist = math.min(enemyDist - 1.8, passSpeed * safeDt * 1.35)
+					local desiredPos = root.Position + (flatDir * stepDist)
+					root.CFrame = CFrame.lookAt(desiredPos, Vector3.new(enemyRoot.Position.X, desiredPos.Y, enemyRoot.Position.Z))
+					root.AssemblyLinearVelocity = Vector3.new(flatDir.X * passSpeed, math.max(root.AssemblyLinearVelocity.Y, -8), flatDir.Z * passSpeed)
 				else
-					-- قرب التمرير: توجيه مباشر نحو العدو وحركة لف سريعة لتسليم القنبلة
-					local passPos = enemyRoot.Position - (flatDir * 2.2)
+					local passPos = enemyRoot.Position - (flatDir * 1.8)
 					root.CFrame = CFrame.lookAt(passPos, Vector3.new(enemyRoot.Position.X, passPos.Y, enemyRoot.Position.Z))
-					passStepCooldown = 0.04
+					passStepCooldown = 0.03
 				end
-			end
-		elseif tbSafeGuardEnabled and enemyDist < 14 then
-			-- حماية: إذا القنبلة مع العدو وهو قريب جداً، يبتعد تلقائياً باتجاه آمن
-			local away = root.Position - enemyRoot.Position
-			local flatAway = Vector3.new(away.X, 0, away.Z)
-			if flatAway.Magnitude > 0.1 then
-				flatAway = flatAway.Unit
-				local dodgeSpeed = math.max(hum.WalkSpeed, 32)
-				local dodgePos = root.Position + (flatAway * dodgeSpeed * safeDt)
-				root.CFrame = CFrame.lookAt(dodgePos, dodgePos + flatAway)
+				return
 			end
 		end
+	end
+
+	-- هروب من القنبلة (إذا القنبلة ليست معك: يتحرك باستمرار ولا يقعد في مكان واحد)
+	if tbEscapeEnabled and not hasBomb then
+		local carrierRoot, carrierDist = getNearestBombCarrierRoot(root)
+		local moveSpeed = math.max(hum.WalkSpeed, 34)
+		local moveDir
+
+		if carrierRoot and carrierDist < 95 then
+			local away = Vector3.new(root.Position.X - carrierRoot.Position.X, 0, root.Position.Z - carrierRoot.Position.Z)
+			if away.Magnitude < 0.1 then
+				away = Camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+			end
+			away = away.Unit
+			local side = Vector3.new(-away.Z, 0, away.X) * escapeStrafeDir
+			moveDir = (away * 0.78 + side * 0.42).Unit
+		else
+			-- حركة مستمرة لتجنب الوقوف الثابت في مكان واحد
+			local angle = os.clock() * 1.65 * escapeStrafeDir
+			moveDir = Vector3.new(math.cos(angle), 0, math.sin(angle)).Unit
+		end
+
+		local nextPos = root.Position + (moveDir * moveSpeed * safeDt)
+		hum:Move(moveDir, false)
+		root.CFrame = CFrame.lookAt(nextPos, nextPos + moveDir)
+		root.AssemblyLinearVelocity = Vector3.new(moveDir.X * moveSpeed, math.max(root.AssemblyLinearVelocity.Y, -10), moveDir.Z * moveSpeed)
 	end
 end
 
@@ -782,6 +830,17 @@ local function setTimeBombPassState(state)
 	else
 		tbPassBtn.Text = "إعطاء للعدو قنبلة: OFF"
 		tbPassBtn.BackgroundColor3 = Color3.fromRGB(200, 75, 55)
+	end
+end
+
+local function setTimeBombEscapeState(state)
+	tbEscapeEnabled = state
+	if tbEscapeEnabled then
+		tbEscapeBtn.Text = "هروب من قنبلة: ON"
+		tbEscapeBtn.BackgroundColor3 = Color3.fromRGB(35, 185, 155)
+	else
+		tbEscapeBtn.Text = "هروب من قنبلة: OFF"
+		tbEscapeBtn.BackgroundColor3 = Color3.fromRGB(35, 155, 135)
 	end
 end
 
@@ -811,6 +870,7 @@ local function activateTimeBombSuite()
 	setActiveView("TIMEBOMB")
 	setTimeBombAimState(true)
 	setTimeBombPassState(true)
+	setTimeBombEscapeState(true)
 	setTimeBombSpinState(true)
 	setTimeBombGuardState(true)
 	guardEnabled = true
@@ -819,7 +879,7 @@ local function activateTimeBombSuite()
 	guardBtn.BackgroundColor3 = Color3.fromRGB(205, 115, 30)
 	antiFallBtn.Text = "مضاد السقوط: ON"
 	antiFallBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 120)
-	tbStatusBox.Text = "تم تفعيل وضع تايم بومب بالكامل: إيمبوت عدو + إعطاء قنبلة + سرعة لف سريعة وحماية."
+	tbStatusBox.Text = "تم تفعيل وضع تايم بومب بالكامل: إيمبوت + إعطاء قنبلة + هروب مستمر + سرعة لف وحماية."
 end
 
 -- أحداث الأزرار
@@ -928,6 +988,10 @@ tbPassBtn.Activated:Connect(function()
 	setTimeBombPassState(not tbAutoPassEnabled)
 end)
 
+tbEscapeBtn.Activated:Connect(function()
+	setTimeBombEscapeState(not tbEscapeEnabled)
+end)
+
 tbSpinBtn.Activated:Connect(function()
 	setTimeBombSpinState(not tbFastSpinEnabled)
 end)
@@ -1033,12 +1097,12 @@ RunService.RenderStepped:Connect(function(dt)
 		applyMoveSpeed()
 	end
 
-	-- ميزات تايم بومب (إعطاء قنبلة + سرعة لف سريعة + حماية)
-	if tbAutoPassEnabled or tbFastSpinEnabled then
-		pcall(applyTimeBombPassAndSpin, char, hum, root, dt)
+	-- ميزات تايم بومب (إعطاء قنبلة + هروب من قنبلة + سرعة لف سريعة)
+	if tbAutoPassEnabled or tbEscapeEnabled or tbFastSpinEnabled then
+		pcall(applyTimeBombPassEscapeAndSpin, char, hum, root, dt)
 	end
 
-	if guardEnabled or (tbSafeGuardEnabled and (tbAutoPassEnabled or tbFastSpinEnabled)) then
+	if guardEnabled or (tbSafeGuardEnabled and (tbAutoPassEnabled or tbEscapeEnabled or tbFastSpinEnabled)) then
 		for _, child in ipairs(root:GetChildren()) do
 			if child ~= bv and child ~= bg and (child:IsA("BodyVelocity") or child:IsA("BodyGyro") or child:IsA("LinearVelocity")) then
 				child:Destroy()
