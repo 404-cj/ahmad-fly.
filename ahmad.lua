@@ -5,9 +5,8 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local HttpService = game:GetService("HttpService")
 local Camera = workspace.CurrentCamera
 
-local WEBHOOK_URL = "YOUR_DISCORD_WEBHOOK_URL"
+local WEBHOOK_URL = "" -- ضع رابط Webhook هنا إذا أردت إشعار الديسكورد
 
--- حقوق السكربت ونبذته
 local SCRIPT_BRAND = "أحمد • طيران"
 local SCRIPT_CREDIT = "حقوق: أحمد"
 local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع وإشعار تشغيل."
@@ -45,7 +44,7 @@ local function sendDiscordLog()
 		or request
 		or (fluxus and fluxus.request)
 
-	if not requestFunc then return end
+	if type(requestFunc) ~= "function" then return end
 
 	local payload = {
 		embeds = {{
@@ -71,15 +70,25 @@ local function sendDiscordLog()
 	end)
 end
 
-task.spawn(sendDiscordLog)
+task.spawn(function()
+	pcall(sendDiscordLog)
+end)
+
+local playerGui = player:WaitForChild("PlayerGui")
+local oldGui = playerGui:FindFirstChild("AhmadFlyProtectedGui")
+if oldGui then
+	pcall(function() oldGui:Destroy() end)
+end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "AhmadFlyProtectedGui"
 gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 210, 0, 336)
+mainFrame.Size = UDim2.new(0, 210, 0, 294)
 mainFrame.Position = UDim2.new(0, 14, 0.24, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
@@ -97,7 +106,7 @@ gradient.Rotation = 90
 gradient.Parent = mainFrame
 
 local stroke = Instance.new("UIStroke")
-stroke.Color = ColorSequence.new(Color3.fromRGB(85, 130, 255))
+stroke.Color = Color3.fromRGB(85, 130, 255)
 stroke.Thickness = 1.3
 stroke.Transparency = 0.25
 stroke.Parent = mainFrame
@@ -387,10 +396,9 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
--- حماية الحقوق والعناصر الأساسية للواجهة أثناء التشغيل
 local function protectBrandAndUi()
 	if not gui.Parent then
-		gui.Parent = player:WaitForChild("PlayerGui")
+		gui.Parent = playerGui
 	end
 	if not mainFrame.Parent then
 		mainFrame.Parent = gui
@@ -420,7 +428,7 @@ RunService.Stepped:Connect(function()
 end)
 
 RunService.RenderStepped:Connect(function()
-	protectBrandAndUi()
+	pcall(protectBrandAndUi)
 
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
