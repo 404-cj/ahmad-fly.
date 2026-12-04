@@ -8,50 +8,52 @@ local Camera = workspace.CurrentCamera
 
 local WEBHOOK_URL = "" -- ضع رابط Webhook هنا إذا أردت إشعار الديسكورد
 
-local SCRIPT_BRAND = "أحمد • طيران"
+local SCRIPT_BRAND = "أحمد • تايم بومب وطيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإيمبوت للرأس محمي مع تحديد عضو وواجهة أوامر وانتقال الكوفي."
+local SCRIPT_BIO = "سكربت متكامل بثلاث قوائم: قائمة الطيران وقائمة تايم بومب (إيمبوت عدو، إعطاء قنبلة، سرعة لف سريعة ومحمية)."
 
 local player = Players.LocalPlayer
+
+-- متغيرات الطيران والحركة
 local speeds = {45, 75, 120, 180, 260}
 local speedIdx = 2
-
-local ultraSpeeds = {140, 220, 320, 450}
+local ultraSpeeds = {120, 180, 240, 300}
 local ultraIdx = 1
 local ultraEnabled = false
-
--- إعدادات الإيمبوت والحماية
-local aimbotEnabled = false
-local aimFovRadius = 115
-local aimSmoothness = 0.24
-local aimMaxTurnDegPerSec = 420
-local aimRequireVisible = true
-local aimMaxDistance = 650
-local aimTargetMode = "ALL" -- "ALL" أو "SPECIFIC"
-local specificTargetPlayer = nil
-local aimLastStepClock = os.clock()
-local aimCooldown = 0
-
 local flyEnabled = false
 local hoverLock = true
-local guardEnabled = false
+local guardEnabled = true
 local antiFallEnabled = true
 local noclipEnabled = false
 local tpPick = false
-local minimized = false
-local showBio = false
 local bv, bg
 local lastSafeCFrame = nil
-local savedBeforeCafeCFrame = nil
 local fallCooldown = 0
-local cafeShieldTimer = 0
 local defaultWalkSpeed = 16
 local defaultJumpPower = 50
 local defaultJumpHeight = 7.2
 
-local CAFE_FALLBACK_POS = Vector3.new(-380, 75, 300)
+-- متغيرات تايم بومب
+local tbAimbotEnabled = false
+local tbAutoPassEnabled = false
+local tbFastSpinEnabled = false
+local tbSafeGuardEnabled = true
+
+local aimFovRadius = 120
+local aimSmoothness = 0.25
+local aimMaxTurnDegPerSec = 430
+local aimMaxDistance = 550
+local aimLastStepClock = os.clock()
+local aimCooldown = 0
+local spinSpeedRadPerSec = 26 -- سرعة لف سريعة ومنضبطة للقنبلة
+local passStepCooldown = 0
+
+-- حالة القوائم الثلاث
+local minimized = false
+local showBio = false
+local activeView = "HUB" -- "HUB" | "FLY" | "TIMEBOMB"
 
 local function sendDiscordLog()
 	if not WEBHOOK_URL or WEBHOOK_URL == "" or WEBHOOK_URL:find("YOUR_DISCORD_WEBHOOK_URL") then
@@ -103,21 +105,21 @@ task.spawn(function()
 end)
 
 local playerGui = player:WaitForChild("PlayerGui")
-local oldGui = playerGui:FindFirstChild("AhmadFlyProtectedGui")
+local oldGui = playerGui:FindFirstChild("AhmadTimeBombFlyGui")
 if oldGui then
 	pcall(function() oldGui:Destroy() end)
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "AhmadFlyProtectedGui"
+gui.Name = "AhmadTimeBombFlyGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
--- دائرة الإيمبوت الملونة في منتصف الشاشة
+-- دائرة الإيمبوت الملونة للعدو في تايم بومب
 local aimCircle = Instance.new("Frame")
-aimCircle.Name = "AimbotFovCircle"
+aimCircle.Name = "TimeBombAimCircle"
 aimCircle.Size = UDim2.fromOffset(aimFovRadius * 2, aimFovRadius * 2)
 aimCircle.AnchorPoint = Vector2.new(0.5, 0.5)
 aimCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
@@ -130,7 +132,7 @@ aimCircle.Parent = gui
 Instance.new("UICorner", aimCircle).CornerRadius = UDim.new(1, 0)
 
 local aimStroke = Instance.new("UIStroke")
-aimStroke.Color = Color3.fromRGB(255, 60, 140)
+aimStroke.Color = Color3.fromRGB(255, 65, 130)
 aimStroke.Thickness = 2.2
 aimStroke.Transparency = 0.1
 aimStroke.Parent = aimCircle
@@ -146,8 +148,8 @@ Instance.new("UICorner", aimCenterDot).CornerRadius = UDim.new(1, 0)
 
 -- شاشة التحميل
 local loadFrame = Instance.new("Frame")
-loadFrame.Size = UDim2.new(0, 235, 0, 126)
-loadFrame.Position = UDim2.new(0.5, -117.5, 0.5, -63)
+loadFrame.Size = UDim2.new(0, 240, 0, 128)
+loadFrame.Position = UDim2.new(0.5, -120, 0.5, -64)
 loadFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 loadFrame.BorderSizePixel = 0
 loadFrame.ZIndex = 30
@@ -209,13 +211,13 @@ barFill.ZIndex = 32
 barFill.Parent = barBg
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
--- الواجهة الرئيسية
-local MAIN_W = 222
-local MAIN_H = 468
+-- الإطار الرئيسي للثلاث قوائم
+local MAIN_W = 228
+local MAIN_H = 312
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.1, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.18, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -252,8 +254,9 @@ titleLbl.BackgroundTransparency = 1
 titleLbl.Text = SCRIPT_BRAND
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.TextColor3 = Color3.fromRGB(245, 248, 255)
-titleLbl.TextSize = 13
+titleLbl.TextSize = 12
 titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 titleLbl.Parent = header
 
 local bioBtn = Instance.new("TextButton")
@@ -287,7 +290,7 @@ body.BackgroundTransparency = 1
 body.Parent = mainFrame
 
 local bioBox = Instance.new("TextLabel")
-bioBox.Size = UDim2.new(1, -16, 0, 66)
+bioBox.Size = UDim2.new(1, -16, 0, 68)
 bioBox.Position = UDim2.new(0, 8, 0, 6)
 bioBox.BackgroundColor3 = Color3.fromRGB(26, 30, 42)
 bioBox.BorderSizePixel = 0
@@ -300,14 +303,37 @@ bioBox.Visible = false
 bioBox.Parent = body
 Instance.new("UICorner", bioBox).CornerRadius = UDim.new(0, 7)
 
-local controlsFrame = Instance.new("Frame")
-controlsFrame.Size = UDim2.new(1, 0, 1, 0)
-controlsFrame.BackgroundTransparency = 1
-controlsFrame.Parent = body
+-- شريط التنقل بين القوائم الثلاث
+local navBar = Instance.new("Frame")
+navBar.Size = UDim2.new(1, -16, 0, 26)
+navBar.Position = UDim2.new(0, 8, 0, 6)
+navBar.BackgroundColor3 = Color3.fromRGB(16, 19, 28)
+navBar.BorderSizePixel = 0
+navBar.Parent = body
+Instance.new("UICorner", navBar).CornerRadius = UDim.new(0, 7)
 
-local function makeBtn(text, yPos, color)
+local function makeNavTab(text, xScale, xOffset, wScale, wOffset, color)
+	local t = Instance.new("TextButton")
+	t.Size = UDim2.new(wScale, wOffset, 1, -4)
+	t.Position = UDim2.new(xScale, xOffset, 0, 2)
+	t.BackgroundColor3 = color
+	t.BorderSizePixel = 0
+	t.Text = text
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextSize = 10
+	t.Font = Enum.Font.GothamBold
+	t.Parent = navBar
+	Instance.new("UICorner", t).CornerRadius = UDim.new(0, 6)
+	return t
+end
+
+local tabHub = makeNavTab("القوائم", 0, 2, 0.33, -2, Color3.fromRGB(65, 110, 220))
+local tabFly = makeNavTab("طيران", 0.33, 2, 0.33, -2, Color3.fromRGB(38, 46, 66))
+local tabBomb = makeNavTab("تايم بومب", 0.66, 2, 0.34, -4, Color3.fromRGB(38, 46, 66))
+
+local function makeBtn(parent, text, yPos, color)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -16, 0, 26)
+	b.Size = UDim2.new(1, -16, 0, 27)
 	b.Position = UDim2.new(0, 8, 0, yPos)
 	b.BackgroundColor3 = color
 	b.BorderSizePixel = 0
@@ -315,88 +341,99 @@ local function makeBtn(text, yPos, color)
 	b.TextColor3 = Color3.new(1, 1, 1)
 	b.TextSize = 11
 	b.Font = Enum.Font.GothamBold
-	b.Parent = controlsFrame
+	b.Parent = parent
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
 	return b
 end
 
-local guardBtn = makeBtn("حماية ضد الدفع: OFF", 6, Color3.fromRGB(165, 90, 25))
-local antiFallBtn = makeBtn("مضاد السقوط: ON", 36, Color3.fromRGB(30, 145, 120))
-local flyBtn = makeBtn("طيران: OFF", 66, Color3.fromRGB(35, 150, 80))
-local hoverBtn = makeBtn("تثبيت الطيران: ON", 96, Color3.fromRGB(35, 115, 145))
-local noclipBtn = makeBtn("اختراق الجدران: OFF", 126, Color3.fromRGB(120, 60, 160))
-local tpBtn = makeBtn("انتقال مستمر: OFF", 156, Color3.fromRGB(40, 120, 185))
-local cafeBtn = makeBtn("انتقال للكوفي (محمي)", 186, Color3.fromRGB(140, 85, 35))
-local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 216, Color3.fromRGB(70, 80, 175))
-local ultraBtn = makeBtn("سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")", 246, Color3.fromRGB(190, 55, 85))
-local aimBtn = makeBtn("إيمبوت (رأس محمي): OFF", 276, Color3.fromRGB(145, 45, 175))
+-- 1) قائمة الاختيار (Hub)
+local hubPage = Instance.new("Frame")
+hubPage.Size = UDim2.new(1, 0, 1, -36)
+hubPage.Position = UDim2.new(0, 0, 0, 36)
+hubPage.BackgroundTransparency = 1
+hubPage.Parent = body
 
-local aimModeBtn = makeBtn("هدف الإيمبوت: الكل", 306, Color3.fromRGB(65, 95, 165))
-local pickTargetBtn = makeBtn("اختيار عضو: تلقائي", 336, Color3.fromRGB(50, 125, 135))
+local hubHint = Instance.new("TextLabel")
+hubHint.Size = UDim2.new(1, -16, 0, 34)
+hubHint.Position = UDim2.new(0, 8, 0, 4)
+hubHint.BackgroundColor3 = Color3.fromRGB(25, 29, 41)
+hubHint.BorderSizePixel = 0
+hubHint.Text = "اختر القائمة التي تريد فتحها الآن:"
+hubHint.TextColor3 = Color3.fromRGB(205, 218, 245)
+hubHint.TextSize = 11
+hubHint.Font = Enum.Font.GothamBold
+hubHint.Parent = hubPage
+Instance.new("UICorner", hubHint).CornerRadius = UDim.new(0, 7)
 
--- تصميم واجهة الأوامر المدمجة
-local cmdSection = Instance.new("Frame")
-cmdSection.Size = UDim2.new(1, -16, 0, 44)
-cmdSection.Position = UDim2.new(0, 8, 0, 366)
-cmdSection.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
-cmdSection.BorderSizePixel = 0
-cmdSection.Parent = controlsFrame
-Instance.new("UICorner", cmdSection).CornerRadius = UDim.new(0, 8)
+local openFlyMenuBtn = makeBtn(hubPage, "فتح قائمة الطيران", 46, Color3.fromRGB(35, 135, 175))
+local openBombMenuBtn = makeBtn(hubPage, "فتح قائمة سكربت تايم بومب", 80, Color3.fromRGB(185, 65, 95))
+local quickBombEnterBtn = makeBtn(hubPage, "دخول سريع: تفعيل تايم بومب", 114, Color3.fromRGB(145, 55, 180))
 
-local cmdStroke = Instance.new("UIStroke")
-cmdStroke.Color = Color3.fromRGB(70, 115, 220)
-cmdStroke.Thickness = 1
-cmdStroke.Transparency = 0.35
-cmdStroke.Parent = cmdSection
+local hubInfoLbl = Instance.new("TextLabel")
+hubInfoLbl.Size = UDim2.new(1, -16, 0, 42)
+hubInfoLbl.Position = UDim2.new(0, 8, 0, 150)
+hubInfoLbl.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
+hubInfoLbl.BorderSizePixel = 0
+hubInfoLbl.Text = "تايم بومب: إيمبوت عدو + إعطاء قنبلة + سرعة لف سريعة وحماية"
+hubInfoLbl.TextWrapped = true
+hubInfoLbl.TextColor3 = Color3.fromRGB(165, 185, 220)
+hubInfoLbl.TextSize = 10
+hubInfoLbl.Font = Enum.Font.Gotham
+hubInfoLbl.Parent = hubPage
+Instance.new("UICorner", hubInfoLbl).CornerRadius = UDim.new(0, 7)
 
-local cmdBox = Instance.new("TextBox")
-cmdBox.Size = UDim2.new(1, -54, 0, 22)
-cmdBox.Position = UDim2.new(0, 5, 0, 4)
-cmdBox.BackgroundColor3 = Color3.fromRGB(25, 30, 42)
-cmdBox.BorderSizePixel = 0
-cmdBox.ClearTextOnFocus = false
-cmdBox.Text = ""
-cmdBox.PlaceholderText = "أمر (مثال: target اسم / aim)"
-cmdBox.PlaceholderColor3 = Color3.fromRGB(130, 145, 175)
-cmdBox.TextColor3 = Color3.new(1, 1, 1)
-cmdBox.TextSize = 10
-cmdBox.Font = Enum.Font.GothamBold
-cmdBox.Parent = cmdSection
-Instance.new("UICorner", cmdBox).CornerRadius = UDim.new(0, 5)
+-- 2) قائمة الطيران
+local flyPage = Instance.new("Frame")
+flyPage.Size = UDim2.new(1, 0, 1, -36)
+flyPage.Position = UDim2.new(0, 0, 0, 36)
+flyPage.BackgroundTransparency = 1
+flyPage.Visible = false
+flyPage.Parent = body
 
-local cmdRunBtn = Instance.new("TextButton")
-cmdRunBtn.Size = UDim2.new(0, 44, 0, 22)
-cmdRunBtn.Position = UDim2.new(1, -48, 0, 4)
-cmdRunBtn.BackgroundColor3 = Color3.fromRGB(55, 110, 215)
-cmdRunBtn.BorderSizePixel = 0
-cmdRunBtn.Text = "تنفيذ"
-cmdRunBtn.TextColor3 = Color3.new(1, 1, 1)
-cmdRunBtn.TextSize = 10
-cmdRunBtn.Font = Enum.Font.GothamBold
-cmdRunBtn.Parent = cmdSection
-Instance.new("UICorner", cmdRunBtn).CornerRadius = UDim.new(0, 5)
+local guardBtn = makeBtn(flyPage, "حماية ضد الدفع: ON", 4, Color3.fromRGB(205, 115, 30))
+local antiFallBtn = makeBtn(flyPage, "مضاد السقوط: ON", 34, Color3.fromRGB(30, 145, 120))
+local flyBtn = makeBtn(flyPage, "طيران: OFF", 64, Color3.fromRGB(35, 150, 80))
+local hoverBtn = makeBtn(flyPage, "تثبيت الطيران: ON", 94, Color3.fromRGB(35, 115, 145))
+local noclipBtn = makeBtn(flyPage, "اختراق الجدران: OFF", 124, Color3.fromRGB(120, 60, 160))
+local tpBtn = makeBtn(flyPage, "انتقال مستمر: OFF", 154, Color3.fromRGB(40, 120, 185))
+local speedBtn = makeBtn(flyPage, "سرعة الطيران: " .. speeds[speedIdx], 184, Color3.fromRGB(70, 80, 175))
+local ultraBtn = makeBtn(flyPage, "سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")", 214, Color3.fromRGB(190, 55, 85))
 
-local cmdStatusLbl = Instance.new("TextLabel")
-cmdStatusLbl.Size = UDim2.new(1, -10, 0, 14)
-cmdStatusLbl.Position = UDim2.new(0, 5, 0, 27)
-cmdStatusLbl.BackgroundTransparency = 1
-cmdStatusLbl.Text = "أوامر: aim, target all, target <اسم>, cafe"
-cmdStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
-cmdStatusLbl.TextColor3 = Color3.fromRGB(150, 170, 205)
-cmdStatusLbl.TextSize = 9
-cmdStatusLbl.Font = Enum.Font.Gotham
-cmdStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
-cmdStatusLbl.Parent = cmdSection
+-- 3) قائمة سكربت تايم بومب
+local bombPage = Instance.new("Frame")
+bombPage.Size = UDim2.new(1, 0, 1, -36)
+bombPage.Position = UDim2.new(0, 0, 0, 36)
+bombPage.BackgroundTransparency = 1
+bombPage.Visible = false
+bombPage.Parent = body
+
+local tbAimBtn = makeBtn(bombPage, "إيمبوت على عدو (رأس): OFF", 4, Color3.fromRGB(145, 45, 175))
+local tbPassBtn = makeBtn(bombPage, "إعطاء للعدو قنبلة: OFF", 36, Color3.fromRGB(200, 75, 55))
+local tbSpinBtn = makeBtn(bombPage, "سرعة لف (قنبلة سريعة): OFF", 68, Color3.fromRGB(45, 130, 195))
+local tbGuardBtn = makeBtn(bombPage, "حماية تايم بومب: ON", 100, Color3.fromRGB(30, 145, 115))
+
+local tbStatusBox = Instance.new("TextLabel")
+tbStatusBox.Size = UDim2.new(1, -16, 0, 74)
+tbStatusBox.Position = UDim2.new(0, 8, 0, 136)
+tbStatusBox.BackgroundColor3 = Color3.fromRGB(24, 28, 40)
+tbStatusBox.BorderSizePixel = 0
+tbStatusBox.Text = "وضع تايم بومب جاهز: إيمبوت عدو + تمرير قنبلة تلقائي + سرعة لف سريعة وحماية ضد الدفع والسقوط."
+tbStatusBox.TextWrapped = true
+tbStatusBox.TextColor3 = Color3.fromRGB(205, 220, 245)
+tbStatusBox.TextSize = 10
+tbStatusBox.Font = Enum.Font.Gotham
+tbStatusBox.Parent = bombPage
+Instance.new("UICorner", tbStatusBox).CornerRadius = UDim.new(0, 7)
 
 local creditLbl = Instance.new("TextLabel")
 creditLbl.Size = UDim2.new(1, -16, 0, 18)
-creditLbl.Position = UDim2.new(0, 8, 0, 413)
+creditLbl.Position = UDim2.new(0, 8, 1, -20)
 creditLbl.BackgroundTransparency = 1
 creditLbl.Text = SCRIPT_CREDIT
 creditLbl.TextColor3 = Color3.fromRGB(150, 165, 200)
 creditLbl.TextSize = 11
 creditLbl.Font = Enum.Font.GothamBold
-creditLbl.Parent = controlsFrame
+creditLbl.Parent = body
 
 local marker = Instance.new("Frame")
 marker.Size = UDim2.new(0, 22, 0, 22)
@@ -410,119 +447,55 @@ marker.ZIndex = 20
 marker.Parent = gui
 Instance.new("UICorner", marker).CornerRadius = UDim.new(1, 0)
 
-local function refreshTargetButtons()
-	if aimTargetMode == "SPECIFIC" and specificTargetPlayer and specificTargetPlayer.Parent then
-		aimModeBtn.Text = "هدف الإيمبوت: عضو محدد"
-		aimModeBtn.BackgroundColor3 = Color3.fromRGB(185, 85, 45)
-		pickTargetBtn.Text = "العضو: " .. specificTargetPlayer.Name
-		pickTargetBtn.BackgroundColor3 = Color3.fromRGB(35, 145, 130)
-	else
-		aimTargetMode = "ALL"
-		aimModeBtn.Text = "هدف الإيمبوت: الكل"
-		aimModeBtn.BackgroundColor3 = Color3.fromRGB(65, 95, 165)
-		pickTargetBtn.Text = "اختيار عضو: الكل (تلقائي)"
-		pickTargetBtn.BackgroundColor3 = Color3.fromRGB(50, 125, 135)
-	end
+-- دوال تحديث الواجهة والقوائم الثلاث
+local function setActiveView(viewName)
+	activeView = viewName
+	hubPage.Visible = (viewName == "HUB")
+	flyPage.Visible = (viewName == "FLY")
+	bombPage.Visible = (viewName == "TIMEBOMB")
+
+	tabHub.BackgroundColor3 = (viewName == "HUB") and Color3.fromRGB(65, 110, 220) or Color3.fromRGB(38, 46, 66)
+	tabFly.BackgroundColor3 = (viewName == "FLY") and Color3.fromRGB(35, 135, 175) or Color3.fromRGB(38, 46, 66)
+	tabBomb.BackgroundColor3 = (viewName == "TIMEBOMB") and Color3.fromRGB(185, 65, 95) or Color3.fromRGB(38, 46, 66)
 end
 
-local function cycleSpecificTarget()
-	local candidates = {}
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player and plr.Character and plr.Character:FindFirstChild("Head") then
-			table.insert(candidates, plr)
-		end
+local function syncLayout()
+	if minimized then
+		body.Visible = false
+		minBtn.Text = "+"
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 34)
+		return
 	end
+	body.Visible = true
+	minBtn.Text = "-"
+	bioBox.Visible = showBio
+	navBar.Visible = not showBio
+	creditLbl.Visible = not showBio
 
-	if #candidates == 0 then
-		specificTargetPlayer = nil
-		aimTargetMode = "ALL"
-		refreshTargetButtons()
-		cmdStatusLbl.Text = "لا يوجد أعضاء آخرون متاحون حالياً"
+	if showBio then
+		hubPage.Visible = false
+		flyPage.Visible = false
+		bombPage.Visible = false
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 116)
 		return
 	end
 
-	local nextIdx = 1
-	if specificTargetPlayer then
-		for i, plr in ipairs(candidates) do
-			if plr == specificTargetPlayer then
-				nextIdx = i + 1
-				break
-			end
-		end
-	end
-
-	if nextIdx > #candidates then
-		specificTargetPlayer = nil
-		aimTargetMode = "ALL"
-		refreshTargetButtons()
-		cmdStatusLbl.Text = "تم ضبط الإيمبوت على: الكل"
+	setActiveView(activeView)
+	if activeView == "FLY" then
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 326)
 	else
-		specificTargetPlayer = candidates[nextIdx]
-		aimTargetMode = "SPECIFIC"
-		refreshTargetButtons()
-		cmdStatusLbl.Text = "تم تحديد العضو: " .. specificTargetPlayer.Name
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 296)
 	end
 end
 
-local function findPlayerByPartialName(queryText)
-	local q = string.lower(queryText or "")
-	if q == "" then return nil end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player then
-			local uname = string.lower(plr.Name)
-			local dname = string.lower(plr.DisplayName)
-			if uname:find(q, 1, true) or dname:find(q, 1, true) then
-				return plr
-			end
-		end
-	end
-	return nil
-end
-
-local function findCafeCFrame()
-	local mapFolder = workspace:FindFirstChild("Map")
-	if mapFolder then
-		local cafeObj = mapFolder:FindFirstChild("Cafe", true)
-		if cafeObj then
-			if cafeObj:IsA("BasePart") then
-				return cafeObj.CFrame + Vector3.new(0, 5, 0)
-			elseif cafeObj:IsA("Model") then
-				return cafeObj:GetPivot() + Vector3.new(0, 5, 0)
-			end
-		end
-	end
-
-	local found = workspace:FindFirstChild("Cafe", true)
-	if found then
-		if found:IsA("BasePart") then
-			return found.CFrame + Vector3.new(0, 5, 0)
-		elseif found:IsA("Model") then
-			return found:GetPivot() + Vector3.new(0, 5, 0)
-		end
-	end
-
-	return CFrame.new(CAFE_FALLBACK_POS)
-end
-
-local function setGuardState(state)
-	guardEnabled = state
-	guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
-	guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
-end
-
-local function setAntiFallState(state)
-	antiFallEnabled = state
-	antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
-	antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
-end
-
+-- دوال الحركة والحماية
 local function applyMoveSpeed()
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if not hum then return end
 	if ultraEnabled then
 		hum.WalkSpeed = ultraSpeeds[ultraIdx]
-		hum.JumpPower = math.max(defaultJumpPower, 75)
-		hum.JumpHeight = math.max(defaultJumpHeight, 12)
+		hum.JumpPower = math.max(defaultJumpPower, 70)
+		hum.JumpHeight = math.max(defaultJumpHeight, 11)
 	else
 		hum.WalkSpeed = defaultWalkSpeed
 		hum.JumpPower = defaultJumpPower
@@ -540,19 +513,6 @@ local function setUltraSpeedState(state)
 		ultraBtn.BackgroundColor3 = Color3.fromRGB(190, 55, 85)
 	end
 	applyMoveSpeed()
-end
-
-local function setAimbotState(state)
-	aimbotEnabled = state
-	aimCircle.Visible = aimbotEnabled
-	aimLastStepClock = os.clock()
-	if aimbotEnabled then
-		aimBtn.Text = "إيمبوت (رأس محمي): ON"
-		aimBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 225)
-	else
-		aimBtn.Text = "إيمبوت (رأس محمي): OFF"
-		aimBtn.BackgroundColor3 = Color3.fromRGB(145, 45, 175)
-	end
 end
 
 local function setTpMode(state)
@@ -617,327 +577,286 @@ local function startFlight()
 	bg.Parent = root
 end
 
-local function teleportToCafeSafe()
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not hum or not root then
-		cmdStatusLbl.Text = "شخصيتك غير جاهزة حالياً"
-		return
+-- دوال تايم بومب (فحص القنبلة، الأعداء، الإيمبوت، التمرير، وسرعة اللف المحمية)
+local function doesCharacterHaveBomb(char)
+	if not char then return false end
+	for _, obj in ipairs(char:GetDescendants()) do
+		if obj:IsA("Tool") or obj:IsA("BasePart") or obj:IsA("BillboardGui") or obj:IsA("Highlight") or obj:IsA("ParticleEmitter") then
+			local n = string.lower(obj.Name)
+			if n:find("bomb") or n:find("tnt") or n:find("time") or n:find("爆") or n:find("قنبلة") then
+				return true
+			end
+		end
 	end
-
-	savedBeforeCafeCFrame = root.CFrame
-	setGuardState(true)
-	setAntiFallState(true)
-	cafeShieldTimer = 4.0
-
-	local targetCf = findCafeCFrame()
-	lastSafeCFrame = targetCf
-
-	if not flyEnabled then
-		startFlight()
-	end
-
-	task.spawn(function()
-		for _ = 1, 4 do
-			local cNow = player.Character
-			local rNow = cNow and cNow:FindFirstChild("HumanoidRootPart")
-			local hNow = cNow and cNow:FindFirstChildOfClass("Humanoid")
-			if not rNow or not hNow then break end
-
-			for _, part in ipairs(cNow:GetDescendants()) do
-				if part:IsA("BasePart") then
-					part.CanCollide = false
+	local plr = Players:GetPlayerFromCharacter(char)
+	if plr and plr:FindFirstChild("Backpack") then
+		for _, tool in ipairs(plr.Backpack:GetChildren()) do
+			if tool:IsA("Tool") then
+				local n = string.lower(tool.Name)
+				if n:find("bomb") or n:find("time") or n:find("tnt") then
+					return true
 				end
 			end
-
-			rNow.AssemblyLinearVelocity = Vector3.zero
-			rNow.AssemblyAngularVelocity = Vector3.zero
-			if bv then bv.Velocity = Vector3.zero end
-			rNow.CFrame = targetCf
-			task.wait(0.05)
 		end
-	end)
-
-	cmdStatusLbl.Text = "تم الانتقال للكوفي مع حماية ضد السقوط والدفع"
+	end
+	return false
 end
 
-local function syncLayout()
-	if minimized then
-		body.Visible = false
-		minBtn.Text = "+"
-		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 34)
-		return
+local function isEnemyPlayer(plr)
+	if not plr or plr == player then return false end
+	if player.Team and plr.Team and player.Team == plr.Team then
+		return false
 	end
-	body.Visible = true
-	minBtn.Text = "-"
-	bioBox.Visible = showBio
-	controlsFrame.Visible = not showBio
-	mainFrame.Size = showBio and UDim2.new(0, MAIN_W, 0, 114) or UDim2.new(0, MAIN_W, 0, MAIN_H)
+	return true
 end
 
-local function isHeadProtectedVisible(targetChar, headPart)
-	if not aimRequireVisible then
-		return true
-	end
+local function isEnemyHeadVisible(targetChar, headPart)
 	local origin = Camera.CFrame.Position
 	local delta = headPart.Position - origin
 	local dist = delta.Magnitude
-	if dist <= 0.1 or dist > aimMaxDistance then
-		return false
-	end
+	if dist <= 0.1 or dist > aimMaxDistance then return false end
 
 	local rayParams = RaycastParams.new()
 	local filter = {}
-	if player.Character then
-		table.insert(filter, player.Character)
-	end
-	if Camera then
-		table.insert(filter, Camera)
-	end
+	if player.Character then table.insert(filter, player.Character) end
+	if Camera then table.insert(filter, Camera) end
 	rayParams.FilterDescendantsInstances = filter
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.IgnoreWater = true
 
 	local hit = workspace:Raycast(origin, delta.Unit * dist, rayParams)
-	if not hit or not hit.Instance then
-		return true
-	end
-
+	if not hit or not hit.Instance then return true end
 	return hit.Instance:IsDescendantOf(targetChar)
 end
 
-local function evaluatePlayerHead(plr, center, maxDist)
-	if not plr or plr == player or not plr.Parent then
-		return nil, nil
-	end
-	local char = plr.Character
-	if not char or not char.Parent then
-		return nil, nil
-	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local head = char:FindFirstChild("Head")
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not hum or hum.Health <= 0 or not head or not head:IsA("BasePart") or not root then
-		return nil, nil
-	end
-
-	local camDist = (head.Position - Camera.CFrame.Position).Magnitude
-	if camDist > aimMaxDistance then
-		return nil, nil
-	end
-
-	local screenPoint, onScreen = Camera:WorldToViewportPoint(head.Position)
-	if not onScreen or screenPoint.Z <= 0 then
-		return nil, nil
-	end
-
-	local fovDist = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
-	if fovDist > maxDist then
-		return nil, nil
-	end
-
-	if not isHeadProtectedVisible(char, head) then
-		return nil, nil
-	end
-
-	return head, fovDist
-end
-
-local function getProtectedAimHead()
+local function getBestEnemyHeadInFov()
 	local myHum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-	if not myHum or myHum.Health <= 0 then
-		return nil
-	end
+	if not myHum or myHum.Health <= 0 then return nil end
 
 	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
-
-	if aimTargetMode == "SPECIFIC" and specificTargetPlayer then
-		local head = evaluatePlayerHead(specificTargetPlayer, center, aimFovRadius * 1.45)
-		return head
-	end
-
 	local bestHead = nil
 	local bestDist = aimFovRadius
 
 	for _, plr in ipairs(Players:GetPlayers()) do
-		local head, fovDist = evaluatePlayerHead(plr, center, bestDist)
-		if head and fovDist and fovDist <= bestDist then
-			bestDist = fovDist
-			bestHead = head
+		if isEnemyPlayer(plr) and plr.Character then
+			local char = plr.Character
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local head = char:FindFirstChild("Head")
+			if hum and hum.Health > 0 and head and head:IsA("BasePart") then
+				local camDist = (head.Position - Camera.CFrame.Position).Magnitude
+				if camDist <= aimMaxDistance then
+					local screenPoint, onScreen = Camera:WorldToViewportPoint(head.Position)
+					if onScreen and screenPoint.Z > 0 then
+						local fovDist = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+						if fovDist <= bestDist and isEnemyHeadVisible(char, head) then
+							bestDist = fovDist
+							bestHead = head
+						end
+					end
+				end
+			end
 		end
 	end
 
 	return bestHead
 end
 
-local function applyProtectedAimStep(targetHead, dt)
+local function applyProtectedEnemyAim(targetHead, dt)
 	local safeDt = math.clamp(dt or 0.016, 0.001, 0.05)
 	local camPos = Camera.CFrame.Position
-	local jitter = Vector3.new(
-		math.sin(os.clock() * 19.3) * 0.03,
-		math.cos(os.clock() * 23.7) * 0.03,
-		math.sin(os.clock() * 17.1) * 0.03
+	local microJitter = Vector3.new(
+		math.sin(os.clock() * 18.4) * 0.025,
+		math.cos(os.clock() * 22.1) * 0.025,
+		math.sin(os.clock() * 16.7) * 0.025
 	)
-	local aimPoint = targetHead.Position + jitter
-	local desiredCFrame = CFrame.lookAt(camPos, aimPoint)
+	local aimPos = targetHead.Position + microJitter
+	local desired = CFrame.lookAt(camPos, aimPos)
 
-	local maxStepRad = math.rad(aimMaxTurnDegPerSec * safeDt)
-	local currentLook = Camera.CFrame.LookVector
-	local desiredLook = desiredCFrame.LookVector
-	local dotVal = math.clamp(currentLook:Dot(desiredLook), -1, 1)
-	local angleRad = math.acos(dotVal)
+	local maxRad = math.rad(aimMaxTurnDegPerSec * safeDt)
+	local curLook = Camera.CFrame.LookVector
+	local desLook = desired.LookVector
+	local angleRad = math.acos(math.clamp(curLook:Dot(desLook), -1, 1))
 
 	if angleRad <= 1e-4 then
-		Camera.CFrame = CFrame.lookAt(camPos, aimPoint)
+		Camera.CFrame = desired
 		return
 	end
 
-	local alpha = math.clamp(aimSmoothness * (safeDt * 60), 0.05, 0.85)
-	if angleRad > maxStepRad then
-		alpha = math.min(alpha, maxStepRad / angleRad)
+	local alpha = math.clamp(aimSmoothness * (safeDt * 60), 0.05, 0.8)
+	if angleRad > maxRad then
+		alpha = math.min(alpha, maxRad / angleRad)
 	end
 
-	local blendedLook = currentLook:Lerp(desiredLook, alpha)
-	if blendedLook.Magnitude > 1e-4 then
-		Camera.CFrame = CFrame.lookAt(camPos, camPos + blendedLook.Unit)
+	local blended = curLook:Lerp(desLook, alpha)
+	if blended.Magnitude > 1e-4 then
+		Camera.CFrame = CFrame.lookAt(camPos, camPos + blended.Unit)
 	end
 end
 
-local function runCommand(rawText)
-	local cleaned = string.lower((rawText or ""):match("^%s*(.-)%s*$") or "")
-	if cleaned == "" then
-		cmdStatusLbl.Text = "اكتب أمراً أولاً"
-		return
-	end
-
-	local args = {}
-	for token in string.gmatch(cleaned, "%S+") do
-		table.insert(args, token)
-	end
-
-	local cmd = args[1]
-	local val = args[2]
-
-	if cmd == "cafe" or cmd == "kofi" then
-		teleportToCafeSafe()
-	elseif cmd == "back" then
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if root and savedBeforeCafeCFrame then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.AssemblyAngularVelocity = Vector3.zero
-			root.CFrame = savedBeforeCafeCFrame
-			cmdStatusLbl.Text = "تمت العودة لمكانك السابق"
-		else
-			cmdStatusLbl.Text = "لا يوجد موقع سابق محفوظ"
-		end
-	elseif cmd == "target" then
-		if not val or val == "all" or val == "clear" then
-			specificTargetPlayer = nil
-			aimTargetMode = "ALL"
-			refreshTargetButtons()
-			cmdStatusLbl.Text = "تم ضبط الإيمبوت على: الكل"
-		elseif val == "next" then
-			cycleSpecificTarget()
-		else
-			local foundPlr = findPlayerByPartialName(val)
-			if foundPlr then
-				specificTargetPlayer = foundPlr
-				aimTargetMode = "SPECIFIC"
-				refreshTargetButtons()
-				cmdStatusLbl.Text = "تم تحديد العضو: " .. foundPlr.Name
-			else
-				cmdStatusLbl.Text = "لم يتم العثور على العضو"
+local function getNearestEnemyRoot(myRoot)
+	local nearestRoot = nil
+	local nearestDist = math.huge
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if isEnemyPlayer(plr) and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local r = plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and r then
+				local d = (r.Position - myRoot.Position).Magnitude
+				if d < nearestDist then
+					nearestDist = d
+					nearestRoot = r
+				end
 			end
 		end
-	elseif cmd == "nexttarget" then
-		cycleSpecificTarget()
-	elseif cmd == "fly" then
-		if val == "off" then
-			stopFlight()
-			cmdStatusLbl.Text = "تم إيقاف الطيران"
-		else
-			startFlight()
-			cmdStatusLbl.Text = "تم تفعيل الطيران"
-		end
-	elseif cmd == "unfly" then
-		stopFlight()
-		cmdStatusLbl.Text = "تم إيقاف الطيران"
-	elseif cmd == "aim" or cmd == "aimbot" then
-		if val == "off" then
-			setAimbotState(false)
-			cmdStatusLbl.Text = "تم إيقاف الإيمبوت"
-		else
-			setAimbotState(true)
-			cmdStatusLbl.Text = "تم تفعيل الإيمبوت المحمي"
-		end
-	elseif cmd == "unaim" then
-		setAimbotState(false)
-		cmdStatusLbl.Text = "تم إيقاف الإيمبوت"
-	elseif cmd == "tp" then
-		if val == "off" then
-			setTpMode(false)
-			cmdStatusLbl.Text = "تم إيقاف الانتقال"
-		else
-			setTpMode(true)
-			cmdStatusLbl.Text = "تم تفعيل الانتقال المستمر"
-		end
-	elseif cmd == "untp" then
-		setTpMode(false)
-		cmdStatusLbl.Text = "تم إيقاف الانتقال"
-	elseif cmd == "guard" then
-		setGuardState((val == "on") and true or (val == "off" and false or not guardEnabled))
-		cmdStatusLbl.Text = guardEnabled and "حماية الدفع: ON" or "حماية الدفع: OFF"
-	elseif cmd == "noclip" then
-		noclipEnabled = (val == "on") and true or (val == "off" and false or not noclipEnabled)
-		noclipBtn.Text = noclipEnabled and "اختراق الجدران: ON" or "اختراق الجدران: OFF"
-		noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(160, 80, 205) or Color3.fromRGB(120, 60, 160)
-		cmdStatusLbl.Text = noclipEnabled and "اختراق الجدران: ON" or "اختراق الجدران: OFF"
-	elseif cmd == "fall" then
-		setAntiFallState((val == "on") and true or (val == "off" and false or not antiFallEnabled))
-		cmdStatusLbl.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
-	elseif cmd == "ultra" or cmd == "fast" then
-		if val == "off" then
-			setUltraSpeedState(false)
-			cmdStatusLbl.Text = "تم إيقاف السرعة الفائقة"
-		else
-			local num = tonumber(val)
-			if num and num > 0 then
-				ultraSpeeds[ultraIdx] = math.clamp(num, 20, 1000)
+	end
+	return nearestRoot, nearestDist
+end
+
+local function applyTimeBombPassAndSpin(char, hum, root, dt)
+	local safeDt = math.clamp(dt or 0.016, 0.001, 0.05)
+	local hasBomb = doesCharacterHaveBomb(char)
+	local enemyRoot, enemyDist = getNearestEnemyRoot(root)
+
+	-- سرعة لف محمية (دوران سلس ومنضبط لتمرير القنبلة بدون فقدان توازن)
+	if tbFastSpinEnabled and (hasBomb or tbAutoPassEnabled) then
+		local currentPos = root.Position
+		local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
+		local nextYaw = yaw + (spinSpeedRadPerSec * safeDt)
+		local targetFlat = CFrame.new(currentPos) * CFrame.Angles(0, nextYaw, 0)
+		root.CFrame = root.CFrame:Lerp(targetFlat, math.clamp(safeDt * 24, 0.2, 0.9))
+		root.AssemblyAngularVelocity = Vector3.new(0, math.clamp(spinSpeedRadPerSec, 0, 35), 0)
+	end
+
+	-- إعطاء للعدو قنبلة (أو الابتعاد التلقائي إذا القنبلة مع عدو قريب)
+	if tbAutoPassEnabled and enemyRoot and passStepCooldown <= 0 then
+		if hasBomb then
+			local toEnemy = enemyRoot.Position - root.Position
+			local flatDir = Vector3.new(toEnemy.X, 0, toEnemy.Z)
+			if flatDir.Magnitude > 0.5 then
+				flatDir = flatDir.Unit
+				local stepSpeed = math.max(hum.WalkSpeed, 34)
+				if enemyDist > 4.5 then
+					local desiredPos = root.Position + (flatDir * math.min(enemyDist - 2.2, stepSpeed * safeDt))
+					local nextCf = CFrame.lookAt(desiredPos, Vector3.new(enemyRoot.Position.X, desiredPos.Y, enemyRoot.Position.Z))
+					root.CFrame = nextCf
+					root.AssemblyLinearVelocity = Vector3.new(flatDir.X * stepSpeed, math.max(root.AssemblyLinearVelocity.Y, -10), flatDir.Z * stepSpeed)
+				else
+					-- قرب التمرير: توجيه مباشر نحو العدو وحركة لف سريعة لتسليم القنبلة
+					local passPos = enemyRoot.Position - (flatDir * 2.2)
+					root.CFrame = CFrame.lookAt(passPos, Vector3.new(enemyRoot.Position.X, passPos.Y, enemyRoot.Position.Z))
+					passStepCooldown = 0.04
+				end
 			end
-			setUltraSpeedState(true)
-			cmdStatusLbl.Text = "سرعة فائقة: " .. ultraSpeeds[ultraIdx]
+		elseif tbSafeGuardEnabled and enemyDist < 14 then
+			-- حماية: إذا القنبلة مع العدو وهو قريب جداً، يبتعد تلقائياً باتجاه آمن
+			local away = root.Position - enemyRoot.Position
+			local flatAway = Vector3.new(away.X, 0, away.Z)
+			if flatAway.Magnitude > 0.1 then
+				flatAway = flatAway.Unit
+				local dodgeSpeed = math.max(hum.WalkSpeed, 32)
+				local dodgePos = root.Position + (flatAway * dodgeSpeed * safeDt)
+				root.CFrame = CFrame.lookAt(dodgePos, dodgePos + flatAway)
+			end
 		end
-	elseif cmd == "speed" then
-		local num = tonumber(val)
-		if num and num > 0 then
-			speeds[speedIdx] = math.clamp(num, 15, 1000)
-			speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
-			cmdStatusLbl.Text = "سرعة الطيران: " .. speeds[speedIdx]
-		else
-			speedIdx = (speedIdx % #speeds) + 1
-			speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
-			cmdStatusLbl.Text = "سرعة الطيران: " .. speeds[speedIdx]
-		end
-	elseif cmd == "min" then
-		minimized = not minimized
-		syncLayout()
-		cmdStatusLbl.Text = minimized and "تم تصغير الواجهة" or "تم تكبير الواجهة"
-	elseif cmd == "help" then
-		cmdStatusLbl.Text = "aim, target all, target <اسم>, cafe, fly, tp"
+	end
+end
+
+local function setTimeBombAimState(state)
+	tbAimbotEnabled = state
+	aimCircle.Visible = tbAimbotEnabled
+	aimLastStepClock = os.clock()
+	if tbAimbotEnabled then
+		tbAimBtn.Text = "إيمبوت على عدو (رأس): ON"
+		tbAimBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 225)
 	else
-		cmdStatusLbl.Text = "أمر غير معروف (اكتب help)"
+		tbAimBtn.Text = "إيمبوت على عدو (رأس): OFF"
+		tbAimBtn.BackgroundColor3 = Color3.fromRGB(145, 45, 175)
 	end
 end
 
-cmdRunBtn.Activated:Connect(function()
-	runCommand(cmdBox.Text)
+local function setTimeBombPassState(state)
+	tbAutoPassEnabled = state
+	if tbAutoPassEnabled then
+		tbPassBtn.Text = "إعطاء للعدو قنبلة: ON"
+		tbPassBtn.BackgroundColor3 = Color3.fromRGB(235, 95, 55)
+	else
+		tbPassBtn.Text = "إعطاء للعدو قنبلة: OFF"
+		tbPassBtn.BackgroundColor3 = Color3.fromRGB(200, 75, 55)
+	end
+end
+
+local function setTimeBombSpinState(state)
+	tbFastSpinEnabled = state
+	if tbFastSpinEnabled then
+		tbSpinBtn.Text = "سرعة لف (قنبلة سريعة): ON"
+		tbSpinBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 225)
+	else
+		tbSpinBtn.Text = "سرعة لف (قنبلة سريعة): OFF"
+		tbSpinBtn.BackgroundColor3 = Color3.fromRGB(45, 130, 195)
+	end
+end
+
+local function setTimeBombGuardState(state)
+	tbSafeGuardEnabled = state
+	if tbSafeGuardEnabled then
+		tbGuardBtn.Text = "حماية تايم بومب: ON"
+		tbGuardBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 115)
+	else
+		tbGuardBtn.Text = "حماية تايم بومب: OFF"
+		tbGuardBtn.BackgroundColor3 = Color3.fromRGB(75, 80, 95)
+	end
+end
+
+local function activateTimeBombSuite()
+	setActiveView("TIMEBOMB")
+	setTimeBombAimState(true)
+	setTimeBombPassState(true)
+	setTimeBombSpinState(true)
+	setTimeBombGuardState(true)
+	guardEnabled = true
+	antiFallEnabled = true
+	guardBtn.Text = "حماية ضد الدفع: ON"
+	guardBtn.BackgroundColor3 = Color3.fromRGB(205, 115, 30)
+	antiFallBtn.Text = "مضاد السقوط: ON"
+	antiFallBtn.BackgroundColor3 = Color3.fromRGB(30, 145, 120)
+	tbStatusBox.Text = "تم تفعيل وضع تايم بومب بالكامل: إيمبوت عدو + إعطاء قنبلة + سرعة لف سريعة وحماية."
+end
+
+-- أحداث الأزرار
+tabHub.Activated:Connect(function()
+	showBio = false
+	setActiveView("HUB")
+	syncLayout()
 end)
 
-cmdBox.FocusLost:Connect(function(enterPressed)
-	if enterPressed then
-		runCommand(cmdBox.Text)
-	end
+tabFly.Activated:Connect(function()
+	showBio = false
+	setActiveView("FLY")
+	syncLayout()
+end)
+
+tabBomb.Activated:Connect(function()
+	showBio = false
+	setActiveView("TIMEBOMB")
+	syncLayout()
+end)
+
+openFlyMenuBtn.Activated:Connect(function()
+	showBio = false
+	setActiveView("FLY")
+	syncLayout()
+end)
+
+openBombMenuBtn.Activated:Connect(function()
+	showBio = false
+	setActiveView("TIMEBOMB")
+	syncLayout()
+end)
+
+quickBombEnterBtn.Activated:Connect(function()
+	showBio = false
+	activateTimeBombSuite()
+	syncLayout()
 end)
 
 bioBtn.Activated:Connect(function()
@@ -951,11 +870,15 @@ minBtn.Activated:Connect(function()
 end)
 
 guardBtn.Activated:Connect(function()
-	setGuardState(not guardEnabled)
+	guardEnabled = not guardEnabled
+	guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
+	guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
 end)
 
 antiFallBtn.Activated:Connect(function()
-	setAntiFallState(not antiFallEnabled)
+	antiFallEnabled = not antiFallEnabled
+	antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
+	antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
 end)
 
 flyBtn.Activated:Connect(function()
@@ -978,10 +901,6 @@ tpBtn.Activated:Connect(function()
 	setTpMode(not tpPick)
 end)
 
-cafeBtn.Activated:Connect(function()
-	teleportToCafeSafe()
-end)
-
 speedBtn.Activated:Connect(function()
 	speedIdx = (speedIdx % #speeds) + 1
 	speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
@@ -1001,31 +920,20 @@ ultraBtn.Activated:Connect(function()
 	end
 end)
 
-aimBtn.Activated:Connect(function()
-	setAimbotState(not aimbotEnabled)
+tbAimBtn.Activated:Connect(function()
+	setTimeBombAimState(not tbAimbotEnabled)
 end)
 
-aimModeBtn.Activated:Connect(function()
-	if aimTargetMode == "ALL" then
-		cycleSpecificTarget()
-	else
-		specificTargetPlayer = nil
-		aimTargetMode = "ALL"
-		refreshTargetButtons()
-		cmdStatusLbl.Text = "تم ضبط الإيمبوت على: الكل"
-	end
+tbPassBtn.Activated:Connect(function()
+	setTimeBombPassState(not tbAutoPassEnabled)
 end)
 
-pickTargetBtn.Activated:Connect(function()
-	cycleSpecificTarget()
+tbSpinBtn.Activated:Connect(function()
+	setTimeBombSpinState(not tbFastSpinEnabled)
 end)
 
-Players.PlayerRemoving:Connect(function(removedPlr)
-	if specificTargetPlayer == removedPlr then
-		specificTargetPlayer = nil
-		aimTargetMode = "ALL"
-		refreshTargetButtons()
-	end
+tbGuardBtn.Activated:Connect(function()
+	setTimeBombGuardState(not tbSafeGuardEnabled)
 end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -1069,14 +977,14 @@ local function protectBrandAndUi()
 	if creditLbl.Text ~= SCRIPT_CREDIT then
 		creditLbl.Text = SCRIPT_CREDIT
 	end
-	aimCircle.Visible = aimbotEnabled
+	aimCircle.Visible = tbAimbotEnabled
 	mainFrame.Visible = true
 end
 
 RunService.Stepped:Connect(function()
 	local char = player.Character
 	if not char then return end
-	if noclipEnabled or flyEnabled or cafeShieldTimer > 0 then
+	if noclipEnabled or flyEnabled then
 		for _, part in ipairs(char:GetDescendants()) do
 			if part:IsA("BasePart") then
 				part.CanCollide = false
@@ -1091,14 +999,15 @@ RunService.RenderStepped:Connect(function(dt)
 	if fallCooldown > 0 then
 		fallCooldown = math.max(0, fallCooldown - dt)
 	end
-	if cafeShieldTimer > 0 then
-		cafeShieldTimer = math.max(0, cafeShieldTimer - dt)
-	end
 	if aimCooldown > 0 then
 		aimCooldown = math.max(0, aimCooldown - dt)
 	end
+	if passStepCooldown > 0 then
+		passStepCooldown = math.max(0, passStepCooldown - dt)
+	end
 
-	if aimbotEnabled then
+	-- تحديث دائرة الإيمبوت وتصويب العدو (رأس محمي)
+	if tbAimbotEnabled then
 		local hue = (os.clock() * 0.45) % 1
 		local rainbowColor = Color3.fromHSV(hue, 0.9, 1)
 		aimStroke.Color = rainbowColor
@@ -1108,10 +1017,10 @@ RunService.RenderStepped:Connect(function(dt)
 		local stepDt = math.min(dt or 0.016, nowClock - aimLastStepClock)
 		aimLastStepClock = nowClock
 
-		local okAim, targetHead = pcall(getProtectedAimHead)
-		if okAim and targetHead and aimCooldown <= 0 then
+		local okEnemy, enemyHead = pcall(getBestEnemyHeadInFov)
+		if okEnemy and enemyHead and aimCooldown <= 0 then
 			aimStroke.Color = Color3.fromRGB(255, 230, 50)
-			pcall(applyProtectedAimStep, targetHead, stepDt)
+			pcall(applyProtectedEnemyAim, enemyHead, stepDt)
 		end
 	end
 
@@ -1124,7 +1033,12 @@ RunService.RenderStepped:Connect(function(dt)
 		applyMoveSpeed()
 	end
 
-	if guardEnabled or cafeShieldTimer > 0 then
+	-- ميزات تايم بومب (إعطاء قنبلة + سرعة لف سريعة + حماية)
+	if tbAutoPassEnabled or tbFastSpinEnabled then
+		pcall(applyTimeBombPassAndSpin, char, hum, root, dt)
+	end
+
+	if guardEnabled or (tbSafeGuardEnabled and (tbAutoPassEnabled or tbFastSpinEnabled)) then
 		for _, child in ipairs(root:GetChildren()) do
 			if child ~= bv and child ~= bg and (child:IsA("BodyVelocity") or child:IsA("BodyGyro") or child:IsA("LinearVelocity")) then
 				child:Destroy()
@@ -1133,9 +1047,12 @@ RunService.RenderStepped:Connect(function(dt)
 		if not flyEnabled and hum.PlatformStand then
 			hum.PlatformStand = false
 		end
+		if root.AssemblyLinearVelocity.Magnitude > 380 then
+			root.AssemblyLinearVelocity = root.AssemblyLinearVelocity.Unit * 180
+		end
 	end
 
-	if (antiFallEnabled or cafeShieldTimer > 0) and not flyEnabled then
+	if (antiFallEnabled or tbSafeGuardEnabled) and not flyEnabled then
 		local velY = root.AssemblyLinearVelocity.Y
 		local isFallingFast = (velY < -65) or (root.Position.Y < -35)
 		if isFallingFast and lastSafeCFrame and fallCooldown <= 0 then
@@ -1179,12 +1096,11 @@ player.CharacterAdded:Connect(function()
 	aimCooldown = 0.75
 	lastSafeCFrame = nil
 	fallCooldown = 0
-	cafeShieldTimer = 0
 	task.wait(0.2)
 	applyMoveSpeed()
 end)
 
-refreshTargetButtons()
+setActiveView("HUB")
 
 task.spawn(function()
 	local tween = TweenService:Create(
