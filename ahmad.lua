@@ -12,7 +12,7 @@ local SCRIPT_BRAND = "أحمد • طيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع وإشعار تشغيل."
+local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإشعار تشغيل."
 
 local player = Players.LocalPlayer
 local speeds = {45, 75, 120, 180, 260}
@@ -20,13 +20,14 @@ local speedIdx = 2
 local flyEnabled = false
 local hoverLock = true
 local guardEnabled = false
+local antiFallEnabled = true
 local noclipEnabled = false
 local tpPick = false
 local minimized = false
 local showBio = false
-local moveUp = false
-local moveDown = false
 local bv, bg
+local lastSafeCFrame = nil
+local fallCooldown = 0
 
 local function sendDiscordLog()
 	if not WEBHOOK_URL or WEBHOOK_URL == "" or WEBHOOK_URL:find("YOUR_DISCORD_WEBHOOK_URL") then
@@ -156,9 +157,12 @@ barFill.Parent = barBg
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الواجهة الرئيسية
+local MAIN_W = 210
+local MAIN_H = 296
+
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 210, 0, 294)
-mainFrame.Position = UDim2.new(0, 14, 0.24, 0)
+mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
+mainFrame.Position = UDim2.new(0, 14, 0.22, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -264,40 +268,16 @@ local function makeBtn(text, yPos, color)
 end
 
 local guardBtn = makeBtn("حماية ضد الدفع: OFF", 6, Color3.fromRGB(165, 90, 25))
-local flyBtn = makeBtn("طيران: OFF", 38, Color3.fromRGB(35, 150, 80))
-local hoverBtn = makeBtn("تثبيت الطيران: ON", 70, Color3.fromRGB(35, 115, 145))
-local noclipBtn = makeBtn("اختراق الجدران: OFF", 102, Color3.fromRGB(120, 60, 160))
-local tpBtn = makeBtn("انتقال مستمر: OFF", 134, Color3.fromRGB(40, 120, 185))
-
-local upBtn = Instance.new("TextButton")
-upBtn.Size = UDim2.new(0.5, -12, 0, 27)
-upBtn.Position = UDim2.new(0, 8, 0, 166)
-upBtn.BackgroundColor3 = Color3.fromRGB(52, 60, 80)
-upBtn.BorderSizePixel = 0
-upBtn.Text = "صعود ▲"
-upBtn.TextColor3 = Color3.new(1, 1, 1)
-upBtn.TextSize = 11
-upBtn.Font = Enum.Font.GothamBold
-upBtn.Parent = controlsFrame
-Instance.new("UICorner", upBtn).CornerRadius = UDim.new(0, 7)
-
-local downBtn = Instance.new("TextButton")
-downBtn.Size = UDim2.new(0.5, -12, 0, 27)
-downBtn.Position = UDim2.new(0.5, 4, 0, 166)
-downBtn.BackgroundColor3 = Color3.fromRGB(52, 60, 80)
-downBtn.BorderSizePixel = 0
-downBtn.Text = "نزول ▼"
-downBtn.TextColor3 = Color3.new(1, 1, 1)
-downBtn.TextSize = 11
-downBtn.Font = Enum.Font.GothamBold
-downBtn.Parent = controlsFrame
-Instance.new("UICorner", downBtn).CornerRadius = UDim.new(0, 7)
-
+local antiFallBtn = makeBtn("مضاد السقوط: ON", 38, Color3.fromRGB(30, 145, 120))
+local flyBtn = makeBtn("طيران: OFF", 70, Color3.fromRGB(35, 150, 80))
+local hoverBtn = makeBtn("تثبيت الطيران: ON", 102, Color3.fromRGB(35, 115, 145))
+local noclipBtn = makeBtn("اختراق الجدران: OFF", 134, Color3.fromRGB(120, 60, 160))
+local tpBtn = makeBtn("انتقال مستمر: OFF", 166, Color3.fromRGB(40, 120, 185))
 local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 198, Color3.fromRGB(70, 80, 175))
 
 local creditLbl = Instance.new("TextLabel")
 creditLbl.Size = UDim2.new(1, -16, 0, 20)
-creditLbl.Position = UDim2.new(0, 8, 0, 231)
+creditLbl.Position = UDim2.new(0, 8, 0, 234)
 creditLbl.BackgroundTransparency = 1
 creditLbl.Text = SCRIPT_CREDIT
 creditLbl.TextColor3 = Color3.fromRGB(150, 165, 200)
@@ -344,13 +324,10 @@ local function teleportToScreenPos(screenPos)
 
 	if bv then bv.Velocity = Vector3.zero end
 	root.CFrame = CFrame.new(targetPos, targetPos + Camera.CFrame.LookVector)
-	-- يبقى tpPick مفعلاً للانتقال المتكرر دون الحاجة لإعادة الضغط على الزر
 end
 
 local function stopFlight()
 	flyEnabled = false
-	moveUp = false
-	moveDown = false
 	flyBtn.Text = "طيران: OFF"
 	flyBtn.BackgroundColor3 = Color3.fromRGB(35, 150, 80)
 	if bv then bv:Destroy() bv = nil end
@@ -386,14 +363,14 @@ local function syncLayout()
 	if minimized then
 		body.Visible = false
 		minBtn.Text = "+"
-		mainFrame.Size = UDim2.new(0, 210, 0, 34)
+		mainFrame.Size = UDim2.new(0, MAIN_W, 0, 34)
 		return
 	end
 	body.Visible = true
 	minBtn.Text = "-"
 	bioBox.Visible = showBio
 	controlsFrame.Visible = not showBio
-	mainFrame.Size = showBio and UDim2.new(0, 210, 0, 114) or UDim2.new(0, 210, 0, 294)
+	mainFrame.Size = showBio and UDim2.new(0, MAIN_W, 0, 114) or UDim2.new(0, MAIN_W, 0, MAIN_H)
 end
 
 bioBtn.Activated:Connect(function()
@@ -410,6 +387,12 @@ guardBtn.Activated:Connect(function()
 	guardEnabled = not guardEnabled
 	guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
 	guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
+end)
+
+antiFallBtn.Activated:Connect(function()
+	antiFallEnabled = not antiFallEnabled
+	antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
+	antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
 end)
 
 flyBtn.Activated:Connect(function()
@@ -431,22 +414,6 @@ end)
 tpBtn.Activated:Connect(function()
 	setTpMode(not tpPick)
 end)
-
-local function bindHold(button, setVal)
-	button.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			setVal(true)
-		end
-	end)
-	button.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			setVal(false)
-		end
-	end)
-end
-
-bindHold(upBtn, function(v) moveUp = v end)
-bindHold(downBtn, function(v) moveDown = v end)
 
 speedBtn.Activated:Connect(function()
 	speedIdx = (speedIdx % #speeds) + 1
@@ -509,8 +476,12 @@ RunService.Stepped:Connect(function()
 	end
 end)
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt)
 	pcall(protectBrandAndUi)
+
+	if fallCooldown > 0 then
+		fallCooldown = math.max(0, fallCooldown - dt)
+	end
 
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -528,10 +499,32 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
+	if antiFallEnabled and not flyEnabled then
+		local velY = root.AssemblyLinearVelocity.Y
+		local isFallingFast = (velY < -65) or (root.Position.Y < -35)
+		if isFallingFast and lastSafeCFrame and fallCooldown <= 0 then
+			fallCooldown = 0.6
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = lastSafeCFrame + Vector3.new(0, 2, 0)
+		elseif not isFallingFast and root.Position.Y > -20 and hum:GetState() ~= Enum.HumanoidStateType.Freefall then
+			lastSafeCFrame = root.CFrame
+		end
+	end
+
 	if flyEnabled and bv and bg then
-		local dir = hum.MoveDirection
-		if moveUp then dir += Vector3.yAxis end
-		if moveDown then dir -= Vector3.yAxis end
+		local move = hum.MoveDirection
+		local look = Camera.CFrame.LookVector
+		local right = Camera.CFrame.RightVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		local flatRight = Vector3.new(right.X, 0, right.Z)
+		if flatLook.Magnitude > 0 then flatLook = flatLook.Unit end
+		if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
+
+		local forwardAmt = move:Dot(flatLook)
+		local rightAmt = move:Dot(flatRight)
+
+		local dir = (flatRight * rightAmt) + (look * forwardAmt)
 		if dir.Magnitude > 0 then
 			dir = dir.Unit
 			bv.Velocity = dir * speeds[speedIdx]
@@ -540,13 +533,15 @@ RunService.RenderStepped:Connect(function()
 		else
 			bv.Velocity = Vector3.new(0, -12, 0)
 		end
-		bg.CFrame = CFrame.lookAt(root.Position, root.Position + Camera.CFrame.LookVector)
+		bg.CFrame = CFrame.lookAt(root.Position, root.Position + look)
 	end
 end)
 
 player.CharacterAdded:Connect(function()
 	setTpMode(false)
 	stopFlight()
+	lastSafeCFrame = nil
+	fallCooldown = 0
 end)
 
 task.spawn(function()
