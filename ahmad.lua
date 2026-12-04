@@ -12,7 +12,7 @@ local SCRIPT_BRAND = "أحمد • طيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإيمبوت للرأس وواجهة أوامر."
+local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإيمبوت للرأس وواجهة أوامر وانتقال الكوفي."
 
 local player = Players.LocalPlayer
 local speeds = {45, 75, 120, 180, 260}
@@ -36,10 +36,14 @@ local minimized = false
 local showBio = false
 local bv, bg
 local lastSafeCFrame = nil
+local savedBeforeCafeCFrame = nil
 local fallCooldown = 0
+local cafeShieldTimer = 0
 local defaultWalkSpeed = 16
 local defaultJumpPower = 50
 local defaultJumpHeight = 7.2
+
+local CAFE_FALLBACK_POS = Vector3.new(-380, 75, 300)
 
 local function sendDiscordLog()
 	if not WEBHOOK_URL or WEBHOOK_URL == "" or WEBHOOK_URL:find("YOUR_DISCORD_WEBHOOK_URL") then
@@ -199,11 +203,11 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الواجهة الرئيسية
 local MAIN_W = 216
-local MAIN_H = 382
+local MAIN_H = 412
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.16, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.14, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -314,14 +318,15 @@ local flyBtn = makeBtn("طيران: OFF", 66, Color3.fromRGB(35, 150, 80))
 local hoverBtn = makeBtn("تثبيت الطيران: ON", 96, Color3.fromRGB(35, 115, 145))
 local noclipBtn = makeBtn("اختراق الجدران: OFF", 126, Color3.fromRGB(120, 60, 160))
 local tpBtn = makeBtn("انتقال مستمر: OFF", 156, Color3.fromRGB(40, 120, 185))
-local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 186, Color3.fromRGB(70, 80, 175))
-local ultraBtn = makeBtn("سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")", 216, Color3.fromRGB(190, 55, 85))
-local aimBtn = makeBtn("إيمبوت (رأس): OFF", 246, Color3.fromRGB(145, 45, 175))
+local cafeBtn = makeBtn("انتقال للكوفي (محمي)", 186, Color3.fromRGB(140, 85, 35))
+local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 216, Color3.fromRGB(70, 80, 175))
+local ultraBtn = makeBtn("سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")", 246, Color3.fromRGB(190, 55, 85))
+local aimBtn = makeBtn("إيمبوت (رأس): OFF", 276, Color3.fromRGB(145, 45, 175))
 
 -- تصميم واجهة الأوامر المدمجة
 local cmdSection = Instance.new("Frame")
 cmdSection.Size = UDim2.new(1, -16, 0, 44)
-cmdSection.Position = UDim2.new(0, 8, 0, 277)
+cmdSection.Position = UDim2.new(0, 8, 0, 307)
 cmdSection.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
 cmdSection.BorderSizePixel = 0
 cmdSection.Parent = controlsFrame
@@ -340,7 +345,7 @@ cmdBox.BackgroundColor3 = Color3.fromRGB(25, 30, 42)
 cmdBox.BorderSizePixel = 0
 cmdBox.ClearTextOnFocus = false
 cmdBox.Text = ""
-cmdBox.PlaceholderText = "اكتب أمر (مثال: aim / fly)"
+cmdBox.PlaceholderText = "اكتب أمر (مثال: cafe / aim)"
 cmdBox.PlaceholderColor3 = Color3.fromRGB(130, 145, 175)
 cmdBox.TextColor3 = Color3.new(1, 1, 1)
 cmdBox.TextSize = 10
@@ -364,7 +369,7 @@ local cmdStatusLbl = Instance.new("TextLabel")
 cmdStatusLbl.Size = UDim2.new(1, -10, 0, 14)
 cmdStatusLbl.Position = UDim2.new(0, 5, 0, 27)
 cmdStatusLbl.BackgroundTransparency = 1
-cmdStatusLbl.Text = "الأوامر: fly, aim, tp, guard, noclip, speed"
+cmdStatusLbl.Text = "الأوامر: cafe, fly, aim, tp, guard, noclip"
 cmdStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
 cmdStatusLbl.TextColor3 = Color3.fromRGB(150, 170, 205)
 cmdStatusLbl.TextSize = 9
@@ -374,7 +379,7 @@ cmdStatusLbl.Parent = cmdSection
 
 local creditLbl = Instance.new("TextLabel")
 creditLbl.Size = UDim2.new(1, -16, 0, 18)
-creditLbl.Position = UDim2.new(0, 8, 0, 324)
+creditLbl.Position = UDim2.new(0, 8, 0, 354)
 creditLbl.BackgroundTransparency = 1
 creditLbl.Text = SCRIPT_CREDIT
 creditLbl.TextColor3 = Color3.fromRGB(150, 165, 200)
@@ -393,6 +398,44 @@ marker.Visible = false
 marker.ZIndex = 20
 marker.Parent = gui
 Instance.new("UICorner", marker).CornerRadius = UDim.new(1, 0)
+
+local function findCafeCFrame()
+	local mapFolder = workspace:FindFirstChild("Map")
+	if mapFolder then
+		local cafeObj = mapFolder:FindFirstChild("Cafe", true)
+		if cafeObj then
+			if cafeObj:IsA("BasePart") then
+				return cafeObj.CFrame + Vector3.new(0, 5, 0)
+			elseif cafeObj:IsA("Model") then
+				local pivot = cafeObj:GetPivot()
+				return pivot + Vector3.new(0, 5, 0)
+			end
+		end
+	end
+
+	local found = workspace:FindFirstChild("Cafe", true)
+	if found then
+		if found:IsA("BasePart") then
+			return found.CFrame + Vector3.new(0, 5, 0)
+		elseif found:IsA("Model") then
+			return found:GetPivot() + Vector3.new(0, 5, 0)
+		end
+	end
+
+	return CFrame.new(CAFE_FALLBACK_POS)
+end
+
+local function setGuardState(state)
+	guardEnabled = state
+	guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
+	guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
+end
+
+local function setAntiFallState(state)
+	antiFallEnabled = state
+	antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
+	antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
+end
 
 local function applyMoveSpeed()
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -494,6 +537,51 @@ local function startFlight()
 	bg.Parent = root
 end
 
+local function teleportToCafeSafe()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not char or not hum or not root then
+		cmdStatusLbl.Text = "شخصيتك غير جاهزة حالياً"
+		return
+	end
+
+	savedBeforeCafeCFrame = root.CFrame
+	setGuardState(true)
+	setAntiFallState(true)
+	cafeShieldTimer = 4.0
+
+	local targetCf = findCafeCFrame()
+	lastSafeCFrame = targetCf
+
+	if not flyEnabled then
+		startFlight()
+	end
+
+	task.spawn(function()
+		for _ = 1, 4 do
+			local cNow = player.Character
+			local rNow = cNow and cNow:FindFirstChild("HumanoidRootPart")
+			local hNow = cNow and cNow:FindFirstChildOfClass("Humanoid")
+			if not rNow or not hNow then break end
+
+			for _, part in ipairs(cNow:GetDescendants()) do
+				if part:IsA("BasePart") then
+					part.CanCollide = false
+				end
+			end
+
+			rNow.AssemblyLinearVelocity = Vector3.zero
+			rNow.AssemblyAngularVelocity = Vector3.zero
+			if bv then bv.Velocity = Vector3.zero end
+			rNow.CFrame = targetCf
+			task.wait(0.05)
+		end
+	end)
+
+	cmdStatusLbl.Text = "تم الانتقال للكوفي مع حماية ضد السقوط والدفع"
+end
+
 local function syncLayout()
 	if minimized then
 		body.Visible = false
@@ -549,7 +637,19 @@ local function runCommand(rawText)
 	local cmd = args[1]
 	local val = args[2]
 
-	if cmd == "fly" then
+	if cmd == "cafe" or cmd == "kofi" then
+		teleportToCafeSafe()
+	elseif cmd == "back" then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and savedBeforeCafeCFrame then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = savedBeforeCafeCFrame
+			cmdStatusLbl.Text = "تمت العودة لمكانك السابق"
+		else
+			cmdStatusLbl.Text = "لا يوجد موقع سابق محفوظ"
+		end
+	elseif cmd == "fly" then
 		if val == "off" then
 			stopFlight()
 			cmdStatusLbl.Text = "تم إيقاف الطيران"
@@ -583,9 +683,7 @@ local function runCommand(rawText)
 		setTpMode(false)
 		cmdStatusLbl.Text = "تم إيقاف الانتقال"
 	elseif cmd == "guard" then
-		guardEnabled = (val == "on") and true or (val == "off" and false or not guardEnabled)
-		guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
-		guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
+		setGuardState((val == "on") and true or (val == "off" and false or not guardEnabled))
 		cmdStatusLbl.Text = guardEnabled and "حماية الدفع: ON" or "حماية الدفع: OFF"
 	elseif cmd == "noclip" then
 		noclipEnabled = (val == "on") and true or (val == "off" and false or not noclipEnabled)
@@ -593,9 +691,7 @@ local function runCommand(rawText)
 		noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(160, 80, 205) or Color3.fromRGB(120, 60, 160)
 		cmdStatusLbl.Text = noclipEnabled and "اختراق الجدران: ON" or "اختراق الجدران: OFF"
 	elseif cmd == "fall" then
-		antiFallEnabled = (val == "on") and true or (val == "off" and false or not antiFallEnabled)
-		antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
-		antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
+		setAntiFallState((val == "on") and true or (val == "off" and false or not antiFallEnabled))
 		cmdStatusLbl.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
 	elseif cmd == "ultra" or cmd == "fast" then
 		if val == "off" then
@@ -625,7 +721,7 @@ local function runCommand(rawText)
 		syncLayout()
 		cmdStatusLbl.Text = minimized and "تم تصغير الواجهة" or "تم تكبير الواجهة"
 	elseif cmd == "help" then
-		cmdStatusLbl.Text = "fly, aim, tp, guard, noclip, fall, ultra, speed, min"
+		cmdStatusLbl.Text = "cafe, back, fly, aim, tp, guard, noclip, fall, ultra, speed"
 	else
 		cmdStatusLbl.Text = "أمر غير معروف (اكتب help)"
 	end
@@ -652,15 +748,11 @@ minBtn.Activated:Connect(function()
 end)
 
 guardBtn.Activated:Connect(function()
-	guardEnabled = not guardEnabled
-	guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
-	guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
+	setGuardState(not guardEnabled)
 end)
 
 antiFallBtn.Activated:Connect(function()
-	antiFallEnabled = not antiFallEnabled
-	antiFallBtn.Text = antiFallEnabled and "مضاد السقوط: ON" or "مضاد السقوط: OFF"
-	antiFallBtn.BackgroundColor3 = antiFallEnabled and Color3.fromRGB(30, 145, 120) or Color3.fromRGB(70, 75, 90)
+	setAntiFallState(not antiFallEnabled)
 end)
 
 flyBtn.Activated:Connect(function()
@@ -681,6 +773,10 @@ end)
 
 tpBtn.Activated:Connect(function()
 	setTpMode(not tpPick)
+end)
+
+cafeBtn.Activated:Connect(function()
+	teleportToCafeSafe()
 end)
 
 speedBtn.Activated:Connect(function()
@@ -754,7 +850,7 @@ end
 RunService.Stepped:Connect(function()
 	local char = player.Character
 	if not char then return end
-	if noclipEnabled or flyEnabled then
+	if noclipEnabled or flyEnabled or cafeShieldTimer > 0 then
 		for _, part in ipairs(char:GetDescendants()) do
 			if part:IsA("BasePart") then
 				part.CanCollide = false
@@ -769,8 +865,10 @@ RunService.RenderStepped:Connect(function(dt)
 	if fallCooldown > 0 then
 		fallCooldown = math.max(0, fallCooldown - dt)
 	end
+	if cafeShieldTimer > 0 then
+		cafeShieldTimer = math.max(0, cafeShieldTimer - dt)
+	end
 
-	-- تحديث ألوان دائرة الإيمبوت وتثبيت التصويب على الرأس
 	if aimbotEnabled then
 		local hue = (os.clock() * 0.45) % 1
 		local rainbowColor = Color3.fromHSV(hue, 0.9, 1)
@@ -795,7 +893,7 @@ RunService.RenderStepped:Connect(function(dt)
 		applyMoveSpeed()
 	end
 
-	if guardEnabled then
+	if guardEnabled or cafeShieldTimer > 0 then
 		for _, child in ipairs(root:GetChildren()) do
 			if child ~= bv and child ~= bg and (child:IsA("BodyVelocity") or child:IsA("BodyGyro") or child:IsA("LinearVelocity")) then
 				child:Destroy()
@@ -806,7 +904,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	if antiFallEnabled and not flyEnabled then
+	if (antiFallEnabled or cafeShieldTimer > 0) and not flyEnabled then
 		local velY = root.AssemblyLinearVelocity.Y
 		local isFallingFast = (velY < -65) or (root.Position.Y < -35)
 		if isFallingFast and lastSafeCFrame and fallCooldown <= 0 then
@@ -849,6 +947,7 @@ player.CharacterAdded:Connect(function()
 	stopFlight()
 	lastSafeCFrame = nil
 	fallCooldown = 0
+	cafeShieldTimer = 0
 	task.wait(0.2)
 	applyMoveSpeed()
 end)
