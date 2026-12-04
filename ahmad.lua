@@ -1,468 +1,338 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local MarketplaceService = game:GetService("MarketplaceService")
-local HttpService = game:GetService("HttpService")
-local Camera = workspace.CurrentCamera
-
-local WEBHOOK_URL = "" -- ضع رابط Webhook هنا إذا أردت إشعار الديسكورد
-
-local SCRIPT_BRAND = "أحمد • طيران"
-local SCRIPT_CREDIT = "حقوق: أحمد"
-local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع وإشعار تشغيل."
+local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
-local speeds = {45, 75, 120, 180, 260}
-local speedIdx = 2
-local flyEnabled = false
-local hoverLock = true
-local guardEnabled = false
-local noclipEnabled = false
-local tpPick = false
-local minimized = false
-local showBio = false
-local moveUp = false
-local moveDown = false
-local bv, bg
-
-local function sendDiscordLog()
-	if not WEBHOOK_URL or WEBHOOK_URL == "" or WEBHOOK_URL:find("YOUR_DISCORD_WEBHOOK_URL") then
-		return
-	end
-
-	local gameName = "Unknown Place"
-	pcall(function()
-		local info = MarketplaceService:GetProductInfo(game.PlaceId)
-		if info and info.Name then
-			gameName = info.Name
-		end
-	end)
-
-	local requestFunc = (syn and syn.request)
-		or (http and http.request)
-		or http_request
-		or request
-		or (fluxus and fluxus.request)
-
-	if type(requestFunc) ~= "function" then return end
-
-	local payload = {
-		embeds = {{
-			title = "تم تشغيل " .. SCRIPT_BRAND,
-			description = SCRIPT_BIO,
-			color = 3447003,
-			fields = {
-				{ name = "اللاعب", value = player.Name .. " (@" .. player.DisplayName .. ")", inline = true },
-				{ name = "UserId", value = tostring(player.UserId), inline = true },
-				{ name = "الماب", value = gameName .. " (" .. tostring(game.PlaceId) .. ")", inline = false }
-			},
-			footer = { text = SCRIPT_CREDIT }
-		}}
-	}
-
-	pcall(function()
-		requestFunc({
-			Url = WEBHOOK_URL,
-			Method = "POST",
-			Headers = { ["Content-Type"] = "application/json" },
-			Body = HttpService:JSONEncode(payload)
-		})
-	end)
-end
-
-task.spawn(function()
-	pcall(sendDiscordLog)
-end)
-
 local playerGui = player:WaitForChild("PlayerGui")
-local oldGui = playerGui:FindFirstChild("AhmadFlyProtectedGui")
+
+local oldGui = playerGui:FindFirstChild("PlayerActionControllerGui")
 if oldGui then
 	pcall(function() oldGui:Destroy() end)
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "AhmadFlyProtectedGui"
+gui.Name = "PlayerActionControllerGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
 
+-- 1) واجهة التحميل الأولية
+local loadFrame = Instance.new("Frame")
+loadFrame.Size = UDim2.new(0, 240, 0, 110)
+loadFrame.Position = UDim2.new(0.5, -120, 0.5, -55)
+loadFrame.BackgroundColor3 = Color3.fromRGB(18, 21, 30)
+loadFrame.BorderSizePixel = 0
+loadFrame.Parent = gui
+Instance.new("UICorner", loadFrame).CornerRadius = UDim.new(0, 12)
+
+local loadStroke = Instance.new("UIStroke")
+loadStroke.Color = Color3.fromRGB(80, 140, 255)
+loadStroke.Thickness = 1.5
+loadStroke.Parent = loadFrame
+
+local loadTitle = Instance.new("TextLabel")
+loadTitle.Size = UDim2.new(1, -20, 0, 32)
+loadTitle.Position = UDim2.new(0, 10, 0, 14)
+loadTitle.BackgroundTransparency = 1
+loadTitle.Text = "جاري التحميل..."
+loadTitle.TextColor3 = Color3.fromRGB(245, 248, 255)
+loadTitle.TextSize = 15
+loadTitle.Font = Enum.Font.GothamBold
+loadTitle.Parent = loadFrame
+
+local barBg = Instance.new("Frame")
+barBg.Size = UDim2.new(1, -30, 0, 12)
+barBg.Position = UDim2.new(0, 15, 0, 62)
+barBg.BackgroundColor3 = Color3.fromRGB(36, 42, 58)
+barBg.BorderSizePixel = 0
+barBg.Parent = loadFrame
+Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+
+local barFill = Instance.new("Frame")
+barFill.Size = UDim2.new(0, 0, 1, 0)
+barFill.BackgroundColor3 = Color3.fromRGB(65, 155, 255)
+barFill.BorderSizePixel = 0
+barFill.Parent = barBg
+Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+
+-- 2) القائمة الرئيسية بعد انتهاء التحميل
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 210, 0, 294)
-mainFrame.Position = UDim2.new(0, 14, 0.24, 0)
-mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
+mainFrame.Size = UDim2.new(0, 235, 0, 315)
+mainFrame.Position = UDim2.new(0, 16, 0.22, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 32)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
 mainFrame.Draggable = true
+mainFrame.Visible = false
 mainFrame.Parent = gui
 Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12)
 
-local gradient = Instance.new("UIGradient")
-gradient.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 32, 44)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 18, 25))
-})
-gradient.Rotation = 90
-gradient.Parent = mainFrame
-
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(85, 130, 255)
-stroke.Thickness = 1.3
-stroke.Transparency = 0.25
-stroke.Parent = mainFrame
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(80, 140, 255)
+mainStroke.Thickness = 1.3
+mainStroke.Transparency = 0.2
+mainStroke.Parent = mainFrame
 
 local header = Instance.new("Frame")
 header.Size = UDim2.new(1, 0, 0, 34)
-header.BackgroundColor3 = Color3.fromRGB(32, 37, 52)
+header.BackgroundColor3 = Color3.fromRGB(32, 38, 54)
 header.BorderSizePixel = 0
 header.Parent = mainFrame
 Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
 
 local titleLbl = Instance.new("TextLabel")
-titleLbl.Size = UDim2.new(1, -68, 1, 0)
+titleLbl.Size = UDim2.new(1, -40, 1, 0)
 titleLbl.Position = UDim2.new(0, 10, 0, 0)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = SCRIPT_BRAND
+titleLbl.Text = "تحديد اسم عضو"
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.TextColor3 = Color3.fromRGB(245, 248, 255)
 titleLbl.TextSize = 13
 titleLbl.Font = Enum.Font.GothamBold
 titleLbl.Parent = header
 
-local bioBtn = Instance.new("TextButton")
-bioBtn.Size = UDim2.new(0, 24, 0, 24)
-bioBtn.Position = UDim2.new(1, -56, 0.5, -12)
-bioBtn.BackgroundColor3 = Color3.fromRGB(55, 70, 105)
-bioBtn.BorderSizePixel = 0
-bioBtn.Text = "i"
-bioBtn.TextColor3 = Color3.new(1, 1, 1)
-bioBtn.TextSize = 13
-bioBtn.Font = Enum.Font.GothamBold
-bioBtn.Parent = header
-Instance.new("UICorner", bioBtn).CornerRadius = UDim.new(0, 6)
+local refreshBtn = Instance.new("TextButton")
+refreshBtn.Size = UDim2.new(0, 26, 0, 24)
+refreshBtn.Position = UDim2.new(1, -32, 0.5, -12)
+refreshBtn.BackgroundColor3 = Color3.fromRGB(55, 70, 105)
+refreshBtn.BorderSizePixel = 0
+refreshBtn.Text = "↻"
+refreshBtn.TextColor3 = Color3.new(1, 1, 1)
+refreshBtn.TextSize = 14
+refreshBtn.Font = Enum.Font.GothamBold
+refreshBtn.Parent = header
+Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0, 6)
 
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 24, 0, 24)
-minBtn.Position = UDim2.new(1, -28, 0.5, -12)
-minBtn.BackgroundColor3 = Color3.fromRGB(50, 58, 82)
-minBtn.BorderSizePixel = 0
-minBtn.Text = "-"
-minBtn.TextColor3 = Color3.new(1, 1, 1)
-minBtn.TextSize = 14
-minBtn.Font = Enum.Font.GothamBold
-minBtn.Parent = header
-Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+local selectedLbl = Instance.new("TextLabel")
+selectedLbl.Size = UDim2.new(1, -16, 0, 22)
+selectedLbl.Position = UDim2.new(0, 8, 0, 40)
+selectedLbl.BackgroundColor3 = Color3.fromRGB(28, 33, 46)
+selectedLbl.BorderSizePixel = 0
+selectedLbl.Text = "العضو المحدد: لا يوجد"
+selectedLbl.TextColor3 = Color3.fromRGB(160, 200, 255)
+selectedLbl.TextSize = 11
+selectedLbl.Font = Enum.Font.GothamBold
+selectedLbl.Parent = mainFrame
+Instance.new("UICorner", selectedLbl).CornerRadius = UDim.new(0, 6)
 
-local body = Instance.new("Frame")
-body.Size = UDim2.new(1, 0, 1, -34)
-body.Position = UDim2.new(0, 0, 0, 34)
-body.BackgroundTransparency = 1
-body.Parent = mainFrame
+local listScroll = Instance.new("ScrollingFrame")
+listScroll.Size = UDim2.new(1, -16, 0, 118)
+listScroll.Position = UDim2.new(0, 8, 0, 67)
+listScroll.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
+listScroll.BorderSizePixel = 0
+listScroll.ScrollBarThickness = 4
+listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+listScroll.Parent = mainFrame
+Instance.new("UICorner", listScroll).CornerRadius = UDim.new(0, 8)
 
-local bioBox = Instance.new("TextLabel")
-bioBox.Size = UDim2.new(1, -16, 0, 66)
-bioBox.Position = UDim2.new(0, 8, 0, 6)
-bioBox.BackgroundColor3 = Color3.fromRGB(26, 30, 42)
-bioBox.BorderSizePixel = 0
-bioBox.Text = SCRIPT_BIO
-bioBox.TextWrapped = true
-bioBox.TextColor3 = Color3.fromRGB(215, 224, 245)
-bioBox.TextSize = 10
-bioBox.Font = Enum.Font.Gotham
-bioBox.Visible = false
-bioBox.Parent = body
-Instance.new("UICorner", bioBox).CornerRadius = UDim.new(0, 7)
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 4)
+layout.SortOrder = Enum.SortOrder.Name
+layout.Parent = listScroll
 
-local controlsFrame = Instance.new("Frame")
-controlsFrame.Size = UDim2.new(1, 0, 1, 0)
-controlsFrame.BackgroundTransparency = 1
-controlsFrame.Parent = body
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -16, 0, 20)
+statusLbl.Position = UDim2.new(0, 8, 0, 190)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "اختر عضواً من القائمة أولاً"
+statusLbl.TextColor3 = Color3.fromRGB(185, 195, 215)
+statusLbl.TextSize = 10
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.Parent = mainFrame
 
-local function makeBtn(text, yPos, color)
+local function makeActionBtn(text, yPos, color)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -16, 0, 27)
+	b.Size = UDim2.new(1, -16, 0, 28)
 	b.Position = UDim2.new(0, 8, 0, yPos)
 	b.BackgroundColor3 = color
 	b.BorderSizePixel = 0
 	b.Text = text
 	b.TextColor3 = Color3.new(1, 1, 1)
-	b.TextSize = 11
+	b.TextSize = 12
 	b.Font = Enum.Font.GothamBold
-	b.Parent = controlsFrame
+	b.Parent = mainFrame
 	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
 	return b
 end
 
-local guardBtn = makeBtn("حماية ضد الدفع: OFF", 6, Color3.fromRGB(165, 90, 25))
-local flyBtn = makeBtn("طيران: OFF", 38, Color3.fromRGB(35, 150, 80))
-local hoverBtn = makeBtn("تثبيت الطيران: ON", 70, Color3.fromRGB(35, 115, 145))
-local noclipBtn = makeBtn("اختراق الجدران: OFF", 102, Color3.fromRGB(120, 60, 160))
-local tpBtn = makeBtn("انتقال: اضغط لتحديد", 134, Color3.fromRGB(40, 120, 185))
+local followBtn = makeActionBtn("لحق عضو: OFF", 214, Color3.fromRGB(35, 145, 85))
+local hitBtn = makeActionBtn("ضرب عضو", 246, Color3.fromRGB(185, 95, 30))
+local flingBtn = makeActionBtn("طيران العضو", 278, Color3.fromRGB(155, 45, 75))
 
-local upBtn = Instance.new("TextButton")
-upBtn.Size = UDim2.new(0.5, -12, 0, 27)
-upBtn.Position = UDim2.new(0, 8, 0, 166)
-upBtn.BackgroundColor3 = Color3.fromRGB(52, 60, 80)
-upBtn.BorderSizePixel = 0
-upBtn.Text = "صعود ▲"
-upBtn.TextColor3 = Color3.new(1, 1, 1)
-upBtn.TextSize = 11
-upBtn.Font = Enum.Font.GothamBold
-upBtn.Parent = controlsFrame
-Instance.new("UICorner", upBtn).CornerRadius = UDim.new(0, 7)
+-- حالة التحكم
+local selectedPlayer = nil
+local followActive = false
 
-local downBtn = Instance.new("TextButton")
-downBtn.Size = UDim2.new(0.5, -12, 0, 27)
-downBtn.Position = UDim2.new(0.5, 4, 0, 166)
-downBtn.BackgroundColor3 = Color3.fromRGB(52, 60, 80)
-downBtn.BorderSizePixel = 0
-downBtn.Text = "نزول ▼"
-downBtn.TextColor3 = Color3.new(1, 1, 1)
-downBtn.TextSize = 11
-downBtn.Font = Enum.Font.GothamBold
-downBtn.Parent = controlsFrame
-Instance.new("UICorner", downBtn).CornerRadius = UDim.new(0, 7)
+local function getTargetParts(plr)
+	if not plr or not plr.Parent then return nil end
+	local char = plr.Character
+	if not char then return nil end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then return nil end
+	return char, root, hum
+end
 
-local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 198, Color3.fromRGB(70, 80, 175))
-
-local creditLbl = Instance.new("TextLabel")
-creditLbl.Size = UDim2.new(1, -16, 0, 20)
-creditLbl.Position = UDim2.new(0, 8, 0, 231)
-creditLbl.BackgroundTransparency = 1
-creditLbl.Text = SCRIPT_CREDIT
-creditLbl.TextColor3 = Color3.fromRGB(150, 165, 200)
-creditLbl.TextSize = 11
-creditLbl.Font = Enum.Font.GothamBold
-creditLbl.Parent = controlsFrame
-
-local marker = Instance.new("Frame")
-marker.Size = UDim2.new(0, 22, 0, 22)
-marker.AnchorPoint = Vector2.new(0.5, 0.5)
-marker.Position = UDim2.new(0.5, 0, 0.5, 0)
-marker.BackgroundColor3 = Color3.fromRGB(0, 210, 255)
-marker.BorderSizePixel = 2
-marker.BorderColor3 = Color3.new(1, 1, 1)
-marker.Visible = false
-marker.ZIndex = 20
-marker.Parent = gui
-Instance.new("UICorner", marker).CornerRadius = UDim.new(1, 0)
-
-local function setTpMode(state)
-	tpPick = state
-	marker.Visible = state
-	if state then
-		tpBtn.Text = "اختر مكاناً على الشاشة..."
-		tpBtn.BackgroundColor3 = Color3.fromRGB(25, 165, 225)
+local function selectMember(plr)
+	selectedPlayer = plr
+	if plr then
+		selectedLbl.Text = "العضو المحدد: " .. plr.Name
+		statusLbl.Text = "تم تحديد " .. plr.DisplayName
 	else
-		tpBtn.Text = "انتقال: اضغط لتحديد"
-		tpBtn.BackgroundColor3 = Color3.fromRGB(40, 120, 185)
+		selectedLbl.Text = "العضو المحدد: لا يوجد"
+		followActive = false
+		followBtn.Text = "لحق عضو: OFF"
+		followBtn.BackgroundColor3 = Color3.fromRGB(35, 145, 85)
 	end
 end
 
-local function teleportToScreenPos(screenPos)
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not root then return end
+local function rebuildPlayerList()
+	for _, child in ipairs(listScroll:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
 
-	local ray = Camera:ViewportPointToRay(screenPos.X, screenPos.Y)
-	local params = RaycastParams.new()
-	params.FilterDescendantsInstances = {char}
-	params.FilterType = Enum.RaycastFilterType.Exclude
+	local count = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player then
+			count += 1
+			local itemBtn = Instance.new("TextButton")
+			itemBtn.Size = UDim2.new(1, -8, 0, 24)
+			itemBtn.BackgroundColor3 = (selectedPlayer == plr) and Color3.fromRGB(55, 115, 210) or Color3.fromRGB(28, 33, 47)
+			itemBtn.BorderSizePixel = 0
+			itemBtn.Text = plr.DisplayName .. " (@" .. plr.Name .. ")"
+			itemBtn.TextColor3 = Color3.new(1, 1, 1)
+			itemBtn.TextSize = 11
+			itemBtn.Font = Enum.Font.GothamBold
+			itemBtn.Parent = listScroll
+			Instance.new("UICorner", itemBtn).CornerRadius = UDim.new(0, 6)
 
-	local result = workspace:Raycast(ray.Origin, ray.Direction * 1500, params)
-	local targetPos = result and (result.Position + Vector3.new(0, 3.5, 0)) or (ray.Origin + ray.Direction * 80)
+			itemBtn.Activated:Connect(function()
+				selectMember(plr)
+				rebuildPlayerList()
+			end)
+		end
+	end
 
-	if bv then bv.Velocity = Vector3.zero end
-	root.CFrame = CFrame.new(targetPos, targetPos + Camera.CFrame.LookVector)
-	setTpMode(false)
+	if count == 0 then
+		statusLbl.Text = "لا يوجد أعضاء آخرون في السيرفر حالياً"
+	end
+
+	listScroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 6)
 end
 
-local function stopFlight()
-	flyEnabled = false
-	moveUp = false
-	moveDown = false
-	flyBtn.Text = "طيران: OFF"
-	flyBtn.BackgroundColor3 = Color3.fromRGB(35, 150, 80)
-	if bv then bv:Destroy() bv = nil end
-	if bg then bg:Destroy() bg = nil end
-	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-	if hum then hum.PlatformStand = false end
-end
+refreshBtn.Activated:Connect(rebuildPlayerList)
 
-local function startFlight()
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not hum or not root then return end
-	stopFlight()
-	flyEnabled = true
-	flyBtn.Text = "طيران: ON"
-	flyBtn.BackgroundColor3 = Color3.fromRGB(25, 180, 95)
-	hum.PlatformStand = true
+Players.PlayerAdded:Connect(function()
+	task.wait(0.2)
+	rebuildPlayerList()
+end)
 
-	bv = Instance.new("BodyVelocity")
-	bv.MaxForce = Vector3.one * 1e6
-	bv.Velocity = Vector3.zero
-	bv.Parent = root
+Players.PlayerRemoving:Connect(function(removedPlr)
+	if selectedPlayer == removedPlr then
+		selectMember(nil)
+	end
+	rebuildPlayerList()
+end)
 
-	bg = Instance.new("BodyGyro")
-	bg.MaxTorque = Vector3.one * 1e6
-	bg.P = 3500
-	bg.CFrame = root.CFrame
-	bg.Parent = root
-end
-
-local function syncLayout()
-	if minimized then
-		body.Visible = false
-		minBtn.Text = "+"
-		mainFrame.Size = UDim2.new(0, 210, 0, 34)
+followBtn.Activated:Connect(function()
+	if not selectedPlayer then
+		statusLbl.Text = "اختر عضواً أولاً لتفعيل اللحاق"
 		return
 	end
-	body.Visible = true
-	minBtn.Text = "-"
-	bioBox.Visible = showBio
-	controlsFrame.Visible = not showBio
-	mainFrame.Size = showBio and UDim2.new(0, 210, 0, 114) or UDim2.new(0, 210, 0, 294)
-end
-
-bioBtn.Activated:Connect(function()
-	showBio = not showBio
-	syncLayout()
+	followActive = not followActive
+	followBtn.Text = followActive and "لحق عضو: ON" or "لحق عضو: OFF"
+	followBtn.BackgroundColor3 = followActive and Color3.fromRGB(25, 180, 95) or Color3.fromRGB(35, 145, 85)
+	statusLbl.Text = followActive and ("جاري لحاق " .. selectedPlayer.Name) or "تم إيقاف اللحاق"
 end)
 
-minBtn.Activated:Connect(function()
-	minimized = not minimized
-	syncLayout()
-end)
+hitBtn.Activated:Connect(function()
+	local _, tRoot, tHum = getTargetParts(selectedPlayer)
+	local myChar = player.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not tRoot or not myRoot then
+		statusLbl.Text = "العضو غير متاح حالياً"
+		return
+	end
 
-guardBtn.Activated:Connect(function()
-	guardEnabled = not guardEnabled
-	guardBtn.Text = guardEnabled and "حماية ضد الدفع: ON" or "حماية ضد الدفع: OFF"
-	guardBtn.BackgroundColor3 = guardEnabled and Color3.fromRGB(205, 115, 30) or Color3.fromRGB(165, 90, 25)
-end)
+	local dir = (tRoot.Position - myRoot.Position)
+	if dir.Magnitude < 0.1 then
+		dir = myRoot.CFrame.LookVector
+	else
+		dir = dir.Unit
+	end
 
-flyBtn.Activated:Connect(function()
-	if flyEnabled then stopFlight() else startFlight() end
-end)
+	myRoot.CFrame = CFrame.new(tRoot.Position - dir * 3, tRoot.Position)
+	myRoot.AssemblyLinearVelocity = dir * 85 + Vector3.new(0, 18, 0)
 
-hoverBtn.Activated:Connect(function()
-	hoverLock = not hoverLock
-	hoverBtn.Text = hoverLock and "تثبيت الطيران: ON" or "تثبيت الطيران: OFF"
-	hoverBtn.BackgroundColor3 = hoverLock and Color3.fromRGB(35, 115, 145) or Color3.fromRGB(70, 75, 90)
-end)
-
-noclipBtn.Activated:Connect(function()
-	noclipEnabled = not noclipEnabled
-	noclipBtn.Text = noclipEnabled and "اختراق الجدران: ON" or "اختراق الجدران: OFF"
-	noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(160, 80, 205) or Color3.fromRGB(120, 60, 160)
-end)
-
-tpBtn.Activated:Connect(function()
-	setTpMode(not tpPick)
-end)
-
-local function bindHold(button, setVal)
-	button.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			setVal(true)
+	pcall(function()
+		tRoot.AssemblyLinearVelocity = dir * 95 + Vector3.new(0, 25, 0)
+		if tHum then
+			tHum.Sit = true
 		end
 	end)
-	button.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			setVal(false)
-		end
-	end)
-end
 
-bindHold(upBtn, function(v) moveUp = v end)
-bindHold(downBtn, function(v) moveDown = v end)
-
-speedBtn.Activated:Connect(function()
-	speedIdx = (speedIdx % #speeds) + 1
-	speedBtn.Text = "سرعة الطيران: " .. speeds[speedIdx]
+	statusLbl.Text = "تم تنفيذ ضرب على " .. selectedPlayer.Name
 end)
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if not tpPick then return end
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		local pos = input.Position
-		local fPos, fSize = mainFrame.AbsolutePosition, mainFrame.AbsoluteSize
-		local insideFrame = pos.X >= fPos.X and pos.X <= fPos.X + fSize.X and pos.Y >= fPos.Y and pos.Y <= fPos.Y + fSize.Y
-		if not insideFrame then
-			marker.Position = UDim2.fromOffset(pos.X, pos.Y)
-			teleportToScreenPos(pos)
-		end
+flingBtn.Activated:Connect(function()
+	local _, tRoot, tHum = getTargetParts(selectedPlayer)
+	local myChar = player.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not tRoot or not myRoot then
+		statusLbl.Text = "العضو غير متاح حالياً"
+		return
 	end
+
+	local oldPos = myRoot.CFrame
+	local launchVel = Vector3.new(0, 140, 0) + myRoot.CFrame.LookVector * 120
+
+	for _ = 1, 6 do
+		if not tRoot.Parent then break end
+		myRoot.CFrame = tRoot.CFrame
+		myRoot.AssemblyLinearVelocity = launchVel
+		myRoot.AssemblyAngularVelocity = Vector3.new(0, 120, 0)
+		pcall(function()
+			tRoot.AssemblyLinearVelocity = launchVel
+			if tHum then
+				tHum.PlatformStand = true
+			end
+		end)
+		RunService.Heartbeat:Wait()
+	end
+
+	myRoot.AssemblyAngularVelocity = Vector3.zero
+	myRoot.AssemblyLinearVelocity = Vector3.zero
+	myRoot.CFrame = oldPos
+	statusLbl.Text = "تم تطبيق طيران على " .. selectedPlayer.Name
 end)
 
-local function protectBrandAndUi()
-	if not gui.Parent then
-		gui.Parent = playerGui
-	end
-	if not mainFrame.Parent then
-		mainFrame.Parent = gui
-	end
-	if titleLbl.Text ~= SCRIPT_BRAND then
-		titleLbl.Text = SCRIPT_BRAND
-	end
-	if bioBox.Text ~= SCRIPT_BIO then
-		bioBox.Text = SCRIPT_BIO
-	end
-	if creditLbl.Text ~= SCRIPT_CREDIT then
-		creditLbl.Text = SCRIPT_CREDIT
-	end
+RunService.Heartbeat:Connect(function()
+	if not followActive or not selectedPlayer then return end
+	local _, tRoot = getTargetParts(selectedPlayer)
+	local myChar = player.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	if not tRoot or not myRoot then return end
+
+	local behindPos = tRoot.Position - (tRoot.CFrame.LookVector * 4) + Vector3.new(0, 1.5, 0)
+	myRoot.CFrame = CFrame.new(behindPos, tRoot.Position)
+	myRoot.AssemblyLinearVelocity = Vector3.zero
+end)
+
+-- تشغيل شريط التحميل ثم إظهار القائمة
+task.spawn(function()
+	local tween = TweenService:Create(
+		barFill,
+		TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = UDim2.new(1, 0, 1, 0) }
+	)
+	tween:Play()
+	tween.Completed:Wait()
+	loadTitle.Text = "اكتمل التحميل!"
+	task.wait(0.25)
+	loadFrame.Visible = false
+	rebuildPlayerList()
 	mainFrame.Visible = true
-end
-
-RunService.Stepped:Connect(function()
-	local char = player.Character
-	if not char then return end
-	if noclipEnabled or flyEnabled then
-		for _, part in ipairs(char:GetDescendants()) do
-			if part:IsA("BasePart") then
-				part.CanCollide = false
-			end
-		end
-	end
-end)
-
-RunService.RenderStepped:Connect(function()
-	pcall(protectBrandAndUi)
-
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not hum or not root then return end
-
-	if guardEnabled then
-		for _, child in ipairs(root:GetChildren()) do
-			if child ~= bv and child ~= bg and (child:IsA("BodyVelocity") or child:IsA("BodyGyro") or child:IsA("LinearVelocity")) then
-				child:Destroy()
-			end
-		end
-		if not flyEnabled and hum.PlatformStand then
-			hum.PlatformStand = false
-		end
-	end
-
-	if flyEnabled and bv and bg then
-		local dir = hum.MoveDirection
-		if moveUp then dir += Vector3.yAxis end
-		if moveDown then dir -= Vector3.yAxis end
-		if dir.Magnitude > 0 then
-			dir = dir.Unit
-			bv.Velocity = dir * speeds[speedIdx]
-		elseif hoverLock then
-			bv.Velocity = Vector3.zero
-		else
-			bv.Velocity = Vector3.new(0, -12, 0)
-		end
-		bg.CFrame = CFrame.lookAt(root.Position, root.Position + Camera.CFrame.LookVector)
-	end
-end)
-
-player.CharacterAdded:Connect(function()
-	setTpMode(false)
-	stopFlight()
 end)
