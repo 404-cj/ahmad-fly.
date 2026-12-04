@@ -12,7 +12,7 @@ local SCRIPT_BRAND = "أحمد • طيران"
 local SCRIPT_CREDIT = "حقوق احمد • ديسكورد: 8ypv"
 local SCRIPT_LOAD_CREDIT = "حقوق احمد"
 local SCRIPT_DISCORD = "Discord: 8ypv"
-local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإيمبوت للرأس وواجهة أوامر وانتقال الكوفي."
+local SCRIPT_BIO = "سكربت طيران وتحكم بالسرعة والارتفاع واختراق الجدران والانتقال بالنقر مع حماية ضد الدفع ومضاد سقوط وإيمبوت للرأس محمي مع تحديد عضو وواجهة أوامر وانتقال الكوفي."
 
 local player = Players.LocalPlayer
 local speeds = {45, 75, 120, 180, 260}
@@ -22,9 +22,17 @@ local ultraSpeeds = {140, 220, 320, 450}
 local ultraIdx = 1
 local ultraEnabled = false
 
+-- إعدادات الإيمبوت والحماية
 local aimbotEnabled = false
 local aimFovRadius = 115
-local aimSmoothness = 0.85
+local aimSmoothness = 0.24
+local aimMaxTurnDegPerSec = 420
+local aimRequireVisible = true
+local aimMaxDistance = 650
+local aimTargetMode = "ALL" -- "ALL" أو "SPECIFIC"
+local specificTargetPlayer = nil
+local aimLastStepClock = os.clock()
+local aimCooldown = 0
 
 local flyEnabled = false
 local hoverLock = true
@@ -202,12 +210,12 @@ barFill.Parent = barBg
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 -- الواجهة الرئيسية
-local MAIN_W = 216
-local MAIN_H = 412
+local MAIN_W = 222
+local MAIN_H = 468
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, MAIN_W, 0, MAIN_H)
-mainFrame.Position = UDim2.new(0, 14, 0.14, 0)
+mainFrame.Position = UDim2.new(0, 14, 0.1, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 31)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -321,12 +329,15 @@ local tpBtn = makeBtn("انتقال مستمر: OFF", 156, Color3.fromRGB(40, 12
 local cafeBtn = makeBtn("انتقال للكوفي (محمي)", 186, Color3.fromRGB(140, 85, 35))
 local speedBtn = makeBtn("سرعة الطيران: " .. speeds[speedIdx], 216, Color3.fromRGB(70, 80, 175))
 local ultraBtn = makeBtn("سرعة فائقة: OFF (" .. ultraSpeeds[ultraIdx] .. ")", 246, Color3.fromRGB(190, 55, 85))
-local aimBtn = makeBtn("إيمبوت (رأس): OFF", 276, Color3.fromRGB(145, 45, 175))
+local aimBtn = makeBtn("إيمبوت (رأس محمي): OFF", 276, Color3.fromRGB(145, 45, 175))
+
+local aimModeBtn = makeBtn("هدف الإيمبوت: الكل", 306, Color3.fromRGB(65, 95, 165))
+local pickTargetBtn = makeBtn("اختيار عضو: تلقائي", 336, Color3.fromRGB(50, 125, 135))
 
 -- تصميم واجهة الأوامر المدمجة
 local cmdSection = Instance.new("Frame")
 cmdSection.Size = UDim2.new(1, -16, 0, 44)
-cmdSection.Position = UDim2.new(0, 8, 0, 307)
+cmdSection.Position = UDim2.new(0, 8, 0, 366)
 cmdSection.BackgroundColor3 = Color3.fromRGB(15, 18, 26)
 cmdSection.BorderSizePixel = 0
 cmdSection.Parent = controlsFrame
@@ -345,7 +356,7 @@ cmdBox.BackgroundColor3 = Color3.fromRGB(25, 30, 42)
 cmdBox.BorderSizePixel = 0
 cmdBox.ClearTextOnFocus = false
 cmdBox.Text = ""
-cmdBox.PlaceholderText = "اكتب أمر (مثال: cafe / aim)"
+cmdBox.PlaceholderText = "أمر (مثال: target اسم / aim)"
 cmdBox.PlaceholderColor3 = Color3.fromRGB(130, 145, 175)
 cmdBox.TextColor3 = Color3.new(1, 1, 1)
 cmdBox.TextSize = 10
@@ -369,7 +380,7 @@ local cmdStatusLbl = Instance.new("TextLabel")
 cmdStatusLbl.Size = UDim2.new(1, -10, 0, 14)
 cmdStatusLbl.Position = UDim2.new(0, 5, 0, 27)
 cmdStatusLbl.BackgroundTransparency = 1
-cmdStatusLbl.Text = "الأوامر: cafe, fly, aim, tp, guard, noclip"
+cmdStatusLbl.Text = "أوامر: aim, target all, target <اسم>, cafe"
 cmdStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
 cmdStatusLbl.TextColor3 = Color3.fromRGB(150, 170, 205)
 cmdStatusLbl.TextSize = 9
@@ -379,7 +390,7 @@ cmdStatusLbl.Parent = cmdSection
 
 local creditLbl = Instance.new("TextLabel")
 creditLbl.Size = UDim2.new(1, -16, 0, 18)
-creditLbl.Position = UDim2.new(0, 8, 0, 354)
+creditLbl.Position = UDim2.new(0, 8, 0, 413)
 creditLbl.BackgroundTransparency = 1
 creditLbl.Text = SCRIPT_CREDIT
 creditLbl.TextColor3 = Color3.fromRGB(150, 165, 200)
@@ -399,6 +410,75 @@ marker.ZIndex = 20
 marker.Parent = gui
 Instance.new("UICorner", marker).CornerRadius = UDim.new(1, 0)
 
+local function refreshTargetButtons()
+	if aimTargetMode == "SPECIFIC" and specificTargetPlayer and specificTargetPlayer.Parent then
+		aimModeBtn.Text = "هدف الإيمبوت: عضو محدد"
+		aimModeBtn.BackgroundColor3 = Color3.fromRGB(185, 85, 45)
+		pickTargetBtn.Text = "العضو: " .. specificTargetPlayer.Name
+		pickTargetBtn.BackgroundColor3 = Color3.fromRGB(35, 145, 130)
+	else
+		aimTargetMode = "ALL"
+		aimModeBtn.Text = "هدف الإيمبوت: الكل"
+		aimModeBtn.BackgroundColor3 = Color3.fromRGB(65, 95, 165)
+		pickTargetBtn.Text = "اختيار عضو: الكل (تلقائي)"
+		pickTargetBtn.BackgroundColor3 = Color3.fromRGB(50, 125, 135)
+	end
+end
+
+local function cycleSpecificTarget()
+	local candidates = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player and plr.Character and plr.Character:FindFirstChild("Head") then
+			table.insert(candidates, plr)
+		end
+	end
+
+	if #candidates == 0 then
+		specificTargetPlayer = nil
+		aimTargetMode = "ALL"
+		refreshTargetButtons()
+		cmdStatusLbl.Text = "لا يوجد أعضاء آخرون متاحون حالياً"
+		return
+	end
+
+	local nextIdx = 1
+	if specificTargetPlayer then
+		for i, plr in ipairs(candidates) do
+			if plr == specificTargetPlayer then
+				nextIdx = i + 1
+				break
+			end
+		end
+	end
+
+	if nextIdx > #candidates then
+		specificTargetPlayer = nil
+		aimTargetMode = "ALL"
+		refreshTargetButtons()
+		cmdStatusLbl.Text = "تم ضبط الإيمبوت على: الكل"
+	else
+		specificTargetPlayer = candidates[nextIdx]
+		aimTargetMode = "SPECIFIC"
+		refreshTargetButtons()
+		cmdStatusLbl.Text = "تم تحديد العضو: " .. specificTargetPlayer.Name
+	end
+end
+
+local function findPlayerByPartialName(queryText)
+	local q = string.lower(queryText or "")
+	if q == "" then return nil end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= player then
+			local uname = string.lower(plr.Name)
+			local dname = string.lower(plr.DisplayName)
+			if uname:find(q, 1, true) or dname:find(q, 1, true) then
+				return plr
+			end
+		end
+	end
+	return nil
+end
+
 local function findCafeCFrame()
 	local mapFolder = workspace:FindFirstChild("Map")
 	if mapFolder then
@@ -407,8 +487,7 @@ local function findCafeCFrame()
 			if cafeObj:IsA("BasePart") then
 				return cafeObj.CFrame + Vector3.new(0, 5, 0)
 			elseif cafeObj:IsA("Model") then
-				local pivot = cafeObj:GetPivot()
-				return pivot + Vector3.new(0, 5, 0)
+				return cafeObj:GetPivot() + Vector3.new(0, 5, 0)
 			end
 		end
 	end
@@ -466,11 +545,12 @@ end
 local function setAimbotState(state)
 	aimbotEnabled = state
 	aimCircle.Visible = aimbotEnabled
+	aimLastStepClock = os.clock()
 	if aimbotEnabled then
-		aimBtn.Text = "إيمبوت (رأس): ON"
+		aimBtn.Text = "إيمبوت (رأس محمي): ON"
 		aimBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 225)
 	else
-		aimBtn.Text = "إيمبوت (رأس): OFF"
+		aimBtn.Text = "إيمبوت (رأس محمي): OFF"
 		aimBtn.BackgroundColor3 = Color3.fromRGB(145, 45, 175)
 	end
 end
@@ -596,30 +676,132 @@ local function syncLayout()
 	mainFrame.Size = showBio and UDim2.new(0, MAIN_W, 0, 114) or UDim2.new(0, MAIN_W, 0, MAIN_H)
 end
 
-local function getClosestHeadInFov()
+local function isHeadProtectedVisible(targetChar, headPart)
+	if not aimRequireVisible then
+		return true
+	end
+	local origin = Camera.CFrame.Position
+	local delta = headPart.Position - origin
+	local dist = delta.Magnitude
+	if dist <= 0.1 or dist > aimMaxDistance then
+		return false
+	end
+
+	local rayParams = RaycastParams.new()
+	local filter = {}
+	if player.Character then
+		table.insert(filter, player.Character)
+	end
+	if Camera then
+		table.insert(filter, Camera)
+	end
+	rayParams.FilterDescendantsInstances = filter
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.IgnoreWater = true
+
+	local hit = workspace:Raycast(origin, delta.Unit * dist, rayParams)
+	if not hit or not hit.Instance then
+		return true
+	end
+
+	return hit.Instance:IsDescendantOf(targetChar)
+end
+
+local function evaluatePlayerHead(plr, center, maxDist)
+	if not plr or plr == player or not plr.Parent then
+		return nil, nil
+	end
+	local char = plr.Character
+	if not char or not char.Parent then
+		return nil, nil
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local head = char:FindFirstChild("Head")
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not hum or hum.Health <= 0 or not head or not head:IsA("BasePart") or not root then
+		return nil, nil
+	end
+
+	local camDist = (head.Position - Camera.CFrame.Position).Magnitude
+	if camDist > aimMaxDistance then
+		return nil, nil
+	end
+
+	local screenPoint, onScreen = Camera:WorldToViewportPoint(head.Position)
+	if not onScreen or screenPoint.Z <= 0 then
+		return nil, nil
+	end
+
+	local fovDist = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+	if fovDist > maxDist then
+		return nil, nil
+	end
+
+	if not isHeadProtectedVisible(char, head) then
+		return nil, nil
+	end
+
+	return head, fovDist
+end
+
+local function getProtectedAimHead()
+	local myHum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not myHum or myHum.Health <= 0 then
+		return nil
+	end
+
 	local center = Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+
+	if aimTargetMode == "SPECIFIC" and specificTargetPlayer then
+		local head = evaluatePlayerHead(specificTargetPlayer, center, aimFovRadius * 1.45)
+		return head
+	end
+
 	local bestHead = nil
 	local bestDist = aimFovRadius
 
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= player and plr.Character then
-			local char = plr.Character
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local head = char:FindFirstChild("Head")
-			if hum and hum.Health > 0 and head and head:IsA("BasePart") then
-				local screenPoint, onScreen = Camera:WorldToViewportPoint(head.Position)
-				if onScreen and screenPoint.Z > 0 then
-					local dist = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
-					if dist <= bestDist then
-						bestDist = dist
-						bestHead = head
-					end
-				end
-			end
+		local head, fovDist = evaluatePlayerHead(plr, center, bestDist)
+		if head and fovDist and fovDist <= bestDist then
+			bestDist = fovDist
+			bestHead = head
 		end
 	end
 
 	return bestHead
+end
+
+local function applyProtectedAimStep(targetHead, dt)
+	local safeDt = math.clamp(dt or 0.016, 0.001, 0.05)
+	local camPos = Camera.CFrame.Position
+	local jitter = Vector3.new(
+		math.sin(os.clock() * 19.3) * 0.03,
+		math.cos(os.clock() * 23.7) * 0.03,
+		math.sin(os.clock() * 17.1) * 0.03
+	)
+	local aimPoint = targetHead.Position + jitter
+	local desiredCFrame = CFrame.lookAt(camPos, aimPoint)
+
+	local maxStepRad = math.rad(aimMaxTurnDegPerSec * safeDt)
+	local currentLook = Camera.CFrame.LookVector
+	local desiredLook = desiredCFrame.LookVector
+	local dotVal = math.clamp(currentLook:Dot(desiredLook), -1, 1)
+	local angleRad = math.acos(dotVal)
+
+	if angleRad <= 1e-4 then
+		Camera.CFrame = CFrame.lookAt(camPos, aimPoint)
+		return
+	end
+
+	local alpha = math.clamp(aimSmoothness * (safeDt * 60), 0.05, 0.85)
+	if angleRad > maxStepRad then
+		alpha = math.min(alpha, maxStepRad / angleRad)
+	end
+
+	local blendedLook = currentLook:Lerp(desiredLook, alpha)
+	if blendedLook.Magnitude > 1e-4 then
+		Camera.CFrame = CFrame.lookAt(camPos, camPos + blendedLook.Unit)
+	end
 end
 
 local function runCommand(rawText)
@@ -649,6 +831,27 @@ local function runCommand(rawText)
 		else
 			cmdStatusLbl.Text = "لا يوجد موقع سابق محفوظ"
 		end
+	elseif cmd == "target" then
+		if not val or val == "all" or val == "clear" then
+			specificTargetPlayer = nil
+			aimTargetMode = "ALL"
+			refreshTargetButtons()
+			cmdStatusLbl.Text = "تم ضبط الإيمبوت على: الكل"
+		elseif val == "next" then
+			cycleSpecificTarget()
+		else
+			local foundPlr = findPlayerByPartialName(val)
+			if foundPlr then
+				specificTargetPlayer = foundPlr
+				aimTargetMode = "SPECIFIC"
+				refreshTargetButtons()
+				cmdStatusLbl.Text = "تم تحديد العضو: " .. foundPlr.Name
+			else
+				cmdStatusLbl.Text = "لم يتم العثور على العضو"
+			end
+		end
+	elseif cmd == "nexttarget" then
+		cycleSpecificTarget()
 	elseif cmd == "fly" then
 		if val == "off" then
 			stopFlight()
@@ -666,7 +869,7 @@ local function runCommand(rawText)
 			cmdStatusLbl.Text = "تم إيقاف الإيمبوت"
 		else
 			setAimbotState(true)
-			cmdStatusLbl.Text = "تم تفعيل الإيمبوت (رأس)"
+			cmdStatusLbl.Text = "تم تفعيل الإيمبوت المحمي"
 		end
 	elseif cmd == "unaim" then
 		setAimbotState(false)
@@ -721,7 +924,7 @@ local function runCommand(rawText)
 		syncLayout()
 		cmdStatusLbl.Text = minimized and "تم تصغير الواجهة" or "تم تكبير الواجهة"
 	elseif cmd == "help" then
-		cmdStatusLbl.Text = "cafe, back, fly, aim, tp, guard, noclip, fall, ultra, speed"
+		cmdStatusLbl.Text = "aim, target all, target <اسم>, cafe, fly, tp"
 	else
 		cmdStatusLbl.Text = "أمر غير معروف (اكتب help)"
 	end
@@ -802,6 +1005,29 @@ aimBtn.Activated:Connect(function()
 	setAimbotState(not aimbotEnabled)
 end)
 
+aimModeBtn.Activated:Connect(function()
+	if aimTargetMode == "ALL" then
+		cycleSpecificTarget()
+	else
+		specificTargetPlayer = nil
+		aimTargetMode = "ALL"
+		refreshTargetButtons()
+		cmdStatusLbl.Text = "تم ضبط الإيمبوت على: الكل"
+	end
+end)
+
+pickTargetBtn.Activated:Connect(function()
+	cycleSpecificTarget()
+end)
+
+Players.PlayerRemoving:Connect(function(removedPlr)
+	if specificTargetPlayer == removedPlr then
+		specificTargetPlayer = nil
+		aimTargetMode = "ALL"
+		refreshTargetButtons()
+	end
+end)
+
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if not tpPick then return end
 	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -868,6 +1094,9 @@ RunService.RenderStepped:Connect(function(dt)
 	if cafeShieldTimer > 0 then
 		cafeShieldTimer = math.max(0, cafeShieldTimer - dt)
 	end
+	if aimCooldown > 0 then
+		aimCooldown = math.max(0, aimCooldown - dt)
+	end
 
 	if aimbotEnabled then
 		local hue = (os.clock() * 0.45) % 1
@@ -875,12 +1104,14 @@ RunService.RenderStepped:Connect(function(dt)
 		aimStroke.Color = rainbowColor
 		aimCircle.BackgroundColor3 = rainbowColor
 
-		local targetHead = getClosestHeadInFov()
-		if targetHead then
+		local nowClock = os.clock()
+		local stepDt = math.min(dt or 0.016, nowClock - aimLastStepClock)
+		aimLastStepClock = nowClock
+
+		local okAim, targetHead = pcall(getProtectedAimHead)
+		if okAim and targetHead and aimCooldown <= 0 then
 			aimStroke.Color = Color3.fromRGB(255, 230, 50)
-			local camPos = Camera.CFrame.Position
-			local desiredCFrame = CFrame.lookAt(camPos, targetHead.Position)
-			Camera.CFrame = Camera.CFrame:Lerp(desiredCFrame, aimSmoothness)
+			pcall(applyProtectedAimStep, targetHead, stepDt)
 		end
 	end
 
@@ -945,12 +1176,15 @@ end)
 player.CharacterAdded:Connect(function()
 	setTpMode(false)
 	stopFlight()
+	aimCooldown = 0.75
 	lastSafeCFrame = nil
 	fallCooldown = 0
 	cafeShieldTimer = 0
 	task.wait(0.2)
 	applyMoveSpeed()
 end)
+
+refreshTargetButtons()
 
 task.spawn(function()
 	local tween = TweenService:Create(
